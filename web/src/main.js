@@ -22,7 +22,7 @@ const box = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry
 
 let world = new World(scene, 7341, 5), link, me, playing = false, paused = false, loading = 0;
 const pos = new V3(8, 74, 8), vel = new V3(), keys = {}, others = new Map(), herds = new Map(), piles = new Map(), pearls = [], asked = new Map(), openingChunks = new Map(), stats = { ok: 0, fail: 0, last: '' };
-let yaw = 0, pitch = -.15, held = 0, ground = false, peak = 0, aim = null, mining = null, down = false, using = 0, lastStep = 0, lastSent = '', lastPosSent = '', landing = true, sprint = false, dash = false, lastW = 0, walk = 0, bob = 0, stride0 = 0, wasWet = false, burnAt = 0, light = 1, lightAt = 0, roamAt = 0, digTick = 0, spin = 0, eye = 1.62, busy = 0, line = Promise.resolve(), kick = 0, spilled = -1, gatherAt = 0, warping = 0, stepInFlight = false, roamInFlight = false, worldHerdsFull = false, serverMe = null, serverAt = 0, lastActAt = 0, syncTimer = 0;
+let yaw = 0, pitch = -.15, held = 0, ground = false, peak = 0, aim = null, mining = null, down = false, using = 0, lastStep = 0, lastSent = '', lastPosSent = '', landing = true, sprint = false, dash = false, lastW = 0, walk = 0, bob = 0, stride0 = 0, wasWet = false, burnAt = 0, light = 1, lightAt = 0, roamAt = 0, digTick = 0, spin = 0, eye = 1.62, busy = 0, line = Promise.resolve(), kick = 0, spilled = -1, gatherAt = 0, warping = 0, stepsInFlight = 0, roamInFlight = false, worldHerdsFull = false, serverMe = null, serverAt = 0, lastActAt = 0, syncTimer = 0;
 
 const toast = t => { $('toast').textContent = t; $('toast').style.opacity = 1; clearTimeout(toast.t); toast.t = setTimeout(() => $('toast').style.opacity = 0, 1600); };
 const refresh = async () => { const a = await link.conn.getAccountInfo(link.player).catch(() => null); if (a) onAccount(link.player, a.data); };
@@ -304,10 +304,10 @@ function syncTick(now) {
     if (withStep) { lastStep = now; lastSent = full; lastPosSent = posHeld; }
     roamInFlight = true;
     link.send(...ixs).catch(() => {}).finally(() => { roamInFlight = false; });
-  } else if (stepDue && !stepInFlight) {
+  } else if (stepDue && stepsInFlight < 6) { // a few may overlap, or movement slows to one update per round trip
     lastStep = now; lastSent = full; lastPosSent = posHeld;
-    stepInFlight = true;
-    link.send(stepIx()).catch(() => {}).finally(() => { stepInFlight = false; });
+    stepsInFlight++;
+    link.send(stepIx()).catch(() => {}).finally(() => { stepsInFlight--; });
   }
 }
 function animals(dt, now, day) {

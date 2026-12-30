@@ -23,14 +23,14 @@ function letter(ch, n) {
 }
 /** Draws the logo into a canvas and keeps it alive while showing() is true. */
 export function logo(canvas, showing) {
-  const all = [...'MAGICCRAFT'].map(letter), gap = S, wide = all.reduce((a, l) => a + l.w + gap, -gap), W = canvas.width = wide + 72, H = canvas.height = 160, g = canvas.getContext('2d'), still = matchMedia('(prefers-reduced-motion: reduce)').matches, t0 = performance.now();
-  const shine = sheet(100, 80), k = shine.getContext('2d'); let x = 36; for (const l of all) { l.x = x + l.w / 2; l.off = (l.x - W / 2) / (W / 2); x += l.w + gap; }
-  const sparks = Array.from({ length: 16 }, (_, i) => ({ x: 10 + rnd(i, 1, 1) * (W - 20), y: 10 + rnd(i, 2, 1) * (H - 40), at: rnd(i, 3, 1) * 3.2, magic: rnd(i, 1, 1) < .5 }));
+  const all = [...'MAGICCRAFT'].map(letter), gap = S, wide = all.reduce((a, l) => a + l.w + gap, -gap), W = canvas.width = wide + 32, H = canvas.height = 104, g = canvas.getContext('2d'), still = matchMedia('(prefers-reduced-motion: reduce)').matches, t0 = performance.now();
+  const shine = sheet(100, 80), k = shine.getContext('2d'); let x = 16; for (const l of all) { l.x = x + l.w / 2; x += l.w + gap; }
+  const sparks = Array.from({ length: 8 }, (_, i) => ({ x: 10 + rnd(i, 1, 1) * (W - 20), y: 14 + rnd(i, 2, 1) * (H - 40), at: rnd(i, 3, 1) * 3.2, magic: rnd(i, 1, 1) < .5 }));
   const draw = now => {
     const t = still ? 9 : (now - t0) / 1000, sweep = still ? -999 : (t % 4.5) * 520 - 200; g.clearRect(0, 0, W, H);
     all.forEach((l, i) => {
-      const p = Math.min(1, Math.max(0, (t - i * .055) / .5)), drop = p < 1 ? (1 - p) ** 2 * -150 + Math.sin(p * Math.PI) * 9 : 0, bob = still ? 0 : Math.sin(t * 1.7 - i * .55) * 2.2;
-      g.save(); g.globalAlpha = Math.min(1, p * 3); g.translate(l.x, 66 + l.off ** 2 * 22 + drop + bob); g.rotate(l.off * .075); g.drawImage(l.pic, -l.w / 2 - PAD, -32 - PAD);
+      const p = Math.min(1, Math.max(0, (t - i * .055) / .5)), drop = p < 1 ? (1 - p) ** 2 * -40 + Math.sin(p * Math.PI) * 5 : 0;
+      g.save(); g.globalAlpha = Math.min(1, p * 3); g.translate(l.x, 44 + drop); g.drawImage(l.pic, -l.w / 2 - PAD, -32 - PAD);
       const s = sweep - (l.x - l.w / 2); if (s > -40 && s < l.w + 90) { k.globalCompositeOperation = 'source-over'; k.clearRect(0, 0, 100, 80); k.drawImage(l.mask, 0, 0); k.globalCompositeOperation = 'source-in'; const v = k.createLinearGradient(s - 34, 0, s + 6, 22); v.addColorStop(0, 'rgba(255,255,255,0)'); v.addColorStop(.5, 'rgba(255,255,255,.85)'); v.addColorStop(1, 'rgba(255,255,255,0)'); k.fillStyle = v; k.fillRect(0, 0, 100, 80); g.drawImage(shine, -l.w / 2, -32); }
       g.restore();
     });
