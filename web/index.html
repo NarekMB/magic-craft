@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="theme-color" content="#2b2117"><title>Magic Craft</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="theme-color" content="#2b2117"><title>MagicCraft</title>
 <link rel="stylesheet" href="/src/style.css"></head><body>
 <canvas id="view"></canvas><div id="wet"></div><div id="vignette"></div><div id="aim"></div><div id="hurt"></div>
 <canvas id="map" aria-label="Map"></canvas>
@@ -15,6 +15,6 @@
 <label class="btn slide">Look speed <input id="o-mouse" type="range" min="20" max="200"></label>
 <label class="btn slide">View distance <input id="o-far" type="range" min="4" max="10"></label>
 <button id="leave" class="btn">Leave world</button></div></div>
-<div id="title"><h1>Magic Craft</h1><div class="menu"><input id="name" maxlength="12" placeholder="Name" aria-label="Name" autocomplete="off"><div id="regions"></div></div></div>
+<div id="title"><div class="name"><h1><canvas id="logo" role="img" aria-label="MagicCraft"></canvas></h1><p>Fully onchain multiplayer Minecraft game on Solana, powered by MagicBlock</p></div><div class="menu"><input id="name" maxlength="12" placeholder="Username" aria-label="Username" autocomplete="off"><div id="regions"></div><div id="pick">Choose a server</div></div><small id="legal">Proof of concept. Not affiliated with Mojang.</small></div>
 <div id="load" class="shade solid" hidden><h2>Building terrain</h2><div class="bar"><i></i></div></div>
 <script type="module" src="/src/main.js"></script></body></html>
