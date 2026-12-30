@@ -102,7 +102,7 @@ function draw() {
   if (!$('belt').firstChild) for (let i = 0; i < 9; i++) $('belt').append(Object.assign(document.createElement('div'), { className: 'slot', onpointerdown: () => { if (live()) hold(i); } })); if (!$('t-bag')) $('belt').append(Object.assign(document.createElement('button'), { id: 't-bag', className: 'slot', ariaLabel: 'Inventory', onclick: () => { if (live()) openUi('bag'); } }));
   [...$('belt').children].slice(0, 9).forEach((d, i) => { paint(d, ...me.inv[i]); d.classList.toggle('on', i === held); });
   if (me.hp > 0) spilled = -1; else if (spilled !== me.deaths && (me.inv.some(s => s[1]) || me.armor.some(Boolean))) { spilled = me.deaths; if (ui.open) ui.hide(); const n = me.deaths; queue(() => link.spill(n), 'Could not drop items'); }
-  if ($('fallen').hidden !== me.hp > 0) { $('fallen').hidden = me.hp > 0; if (!me.hp) { play('die'); touch.reset?.(); if (ui.open) ui.hide(); paused = false; $('pause').hidden = true; closeHelp(false); document.exitPointerLock?.(); } }
+  if ($('fallen').hidden !== me.hp > 0) { $('fallen').hidden = me.hp > 0; if (!me.hp) { play('die'); touch.reset?.(); if (ui.open) ui.hide(); paused = false; $('pause').hidden = true; closeHelp(false); $('moved').hidden = true; document.exitPointerLock?.(); } }
 }
 function hold(i) { held = i; draw(); const id = me.inv[i][0]; $('label').textContent = id ? NAMES[id] : ''; $('label').style.opacity = 1; clearTimeout(hold.t); hold.t = setTimeout(() => $('label').style.opacity = 0, 1400); }
 const grab = () => { if (touch.on) return; try { canvas.requestPointerLock()?.catch?.(() => {}); } catch {} };
@@ -113,8 +113,11 @@ const setHelpTab = mode => {
   document.querySelectorAll('#help .htab').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === mode)));
   document.querySelectorAll('#help [data-pane]').forEach(p => p.hidden = p.dataset.pane !== mode);
 };
-function openHelp(from) { wake(); play('click'); helpFrom = from; helpReturn = document.activeElement; setHelpTab(touch.on ? 'touch' : 'keys'); if (from === 'pause') $('pause').hidden = true; else $('title').inert = true; $('feed').inert = true; $('help').hidden = false; $('help-close').focus(); }
-function closeHelp(restore = true) { if ($('help').hidden) return; if (restore) play('click'); $('help').hidden = true; $('title').inert = false; $('feed').inert = false; if (restore && helpFrom === 'pause' && paused) $('pause').hidden = false; const el = helpReturn; helpFrom = helpReturn = null; if (restore) el?.focus?.(); }
+function openHelp(from) { wake(); play('click'); helpFrom = from; helpReturn = document.activeElement; setHelpTab(touch.on ? 'touch' : 'keys'); if (from === 'pause') $('pause').hidden = true; $('feed').inert = true; $('help').hidden = false; if (from === 'game') { touch.reset?.(); down = false; document.exitPointerLock?.(); } $('help-close').focus(); }
+// The ? icon shows until the guide has been read once. After that it lives in the pause menu.
+const helpKey = 'magiccraft-help', askHelp = () => { if (live() && !$('ask').hidden) openHelp('game'); };
+function closeMoved() { $('moved').hidden = true; play('click'); grab(); }
+function closeHelp(restore = true) { if ($('help').hidden) return; if (restore) play('click'); $('help').hidden = true; $('feed').inert = false; const from = helpFrom, el = helpReturn; helpFrom = helpReturn = null; if (!restore) return; $('ask').hidden = true; localStorage.setItem(helpKey, '1'); if (from === 'pause') { if (paused) $('pause').hidden = false; el?.focus?.(); } else { $('moved-text').textContent = touch.on ? 'How to play is now in the pause menu.' : 'How to play is now in the Esc menu.'; $('moved').hidden = false; $('moved-ok').focus(); } }
 function pause(v) { paused = v; touch.reset?.(); if (!v) closeHelp(false); $('pause').hidden = !v; if (!v) grab(); }
 
 function onAccount(key, data) {
@@ -144,7 +147,7 @@ const poof = q => { play('pop'); for (let i = 0; i < 18; i++) bits.add(q.mesh.po
 const place = p => { pos.set(...p.pos.map(v => v / 100)); vel.set(0, 0, 0); peak = -999; landing = true; };
 
 async function enter(region, btn) {
-  wake(); play('click'); closeHelp(false); if (touch.on) document.documentElement.requestFullscreen?.()?.catch?.(() => {}); document.querySelectorAll('#regions button').forEach(b => b.disabled = true); $('help-title').disabled = true; const label = btn.firstChild; label.textContent = '…';
+  wake(); play('click'); closeHelp(false); if (touch.on) document.documentElement.requestFullscreen?.()?.catch?.(() => {}); document.querySelectorAll('#regions button').forEach(b => b.disabled = true); const label = btn.firstChild; label.textContent = '…';
   const name = $('name').value.trim(); localStorage.setItem('magiccraft-name', name);
   const old = localStorage.getItem('magiccraft-key') ?? localStorage.getItem('runeholt-key'), kp = old ? Keypair.fromSecretKey(Uint8Array.from(JSON.parse(old))) : Keypair.generate(); localStorage.setItem('magiccraft-key', JSON.stringify([...kp.secretKey]));
   try {
@@ -156,7 +159,7 @@ async function enter(region, btn) {
     await Promise.all([PLAYER_LEN, CHUNK_LEN, HERD_LEN, PILE_LEN, 128].map(async size => (await link.conn.getProgramAccounts(PROGRAM, { filters: [{ dataSize: size }] }).catch(() => [])).forEach(a => { if (!a.pubkey.equals(link.player)) onAccount(a.pubkey, a.account.data); })));
     onAccount(link.player, (await link.conn.getAccountInfo(link.player)).data); place(me); cam.position.set(pos.x, pos.y, pos.z); loading = 1;
     $('title').hidden = true; $('load').hidden = false; grab();
-  } catch (e) { console.error(e); toast(e.message); label.textContent = region.name; document.querySelectorAll('#regions button').forEach(b => b.disabled = false); $('help-title').disabled = false; }
+  } catch (e) { console.error(e); toast(e.message); label.textContent = region.name; document.querySelectorAll('#regions button').forEach(b => b.disabled = false); }
 }
 logo($('logo'), () => !$('title').hidden);
 pingAll(REGIONS.map(r => {
@@ -164,21 +167,22 @@ pingAll(REGIONS.map(r => {
   return { url: r.url, show: v => { p.textContent = v === null ? 'offline' : v + ' ms'; b.dataset.ping = v === null ? 'none' : v < 150 ? 'good' : v < 300 ? 'fair' : 'slow'; }, best: on => b.classList.toggle('best', on) };
 }), () => !$('title').hidden);
 $('name').value = localStorage.getItem('magiccraft-name') ?? localStorage.getItem('runeholt-name') ?? ''; $('rise').onclick = () => { grab(); flushQueue(); line.then(() => { const ixs = []; if (me.inv.some(s => s[1]) || me.armor.some(Boolean)) ixs.push(link.spill(me.deaths)); ixs.push(link.respawn()); queue(() => ixs, 'Could not respawn, try again'); }); }; $('resume').onclick = () => pause(false); $('leave').onclick = () => location.reload();
-$('help-title').onclick = () => openHelp('title'); $('help-pause').onclick = () => openHelp('pause'); $('help-close').onclick = () => closeHelp(); $('help').onclick = e => { if (e.target === $('help')) closeHelp(); };
+$('ask').onclick = askHelp; $('moved-ok').onclick = closeMoved; $('help-pause').onclick = () => openHelp('pause'); $('help-close').onclick = () => closeHelp(); $('help').onclick = e => { if (e.target === $('help')) closeHelp(); };
 document.querySelectorAll('#help .htab').forEach(b => b.onclick = () => { play('click'); setHelpTab(b.dataset.tab); });
 const apply = () => { setVolume('sound', opt.sound / 100); setVolume('music', opt.music / 100); if (world.radius !== opt.far && playing) world.setRadius(opt.far); localStorage.setItem(optKey, JSON.stringify(opt)); };
 for (const k of ['sound', 'music', 'mouse', 'far']) { const i = $('o-' + k); i.value = opt[k]; i.oninput = () => { opt[k] = +i.value; apply(); }; } apply();
 
-const live = () => playing && !ui.open && !paused && $('help').hidden && me.hp > 0;
+const live = () => playing && !ui.open && !paused && $('help').hidden && $('moved').hidden && me.hp > 0;
 canvas.addEventListener('mousedown', () => { if (live() && document.pointerLockElement !== canvas) grab(); });
 document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement) { down = false; using = 0; for (const k in keys) keys[k] = false; if (live() && !document.hidden) pause(true); } });
 addEventListener('mousemove', e => { if (document.pointerLockElement !== canvas) return; const s = .0022 * opt.mouse / 100; yaw -= e.movementX * s; pitch = Math.max(-1.55, Math.min(1.55, pitch - e.movementY * s)); });
 addEventListener('keydown', e => {
   if (!$('help').hidden) { if (e.code === 'Escape' && !e.repeat) closeHelp(); return; }
+  if (!$('moved').hidden) { if (e.code === 'Escape' && !e.repeat) closeMoved(); return; }
   if (!playing || e.target.tagName === 'INPUT') return; if (['Space', 'Tab'].includes(e.code) || (e.ctrlKey && !e.metaKey)) e.preventDefault(); const n = /^Digit[1-9]$/.test(e.code) ? +e.code[5] - 1 : -1;
   if (e.code === 'Tab') { if (!e.repeat) { toggleFeed(); play('click'); } return; }
   if (ui.open) { if (['KeyE', 'Escape'].includes(e.code) && !e.repeat) closeUi(); else if (n >= 0) ui.swapKey(n); return; }
-  if (!live()) return; if (e.code === 'KeyE' && !e.repeat) return openUi('bag'); if (n >= 0) hold(n);
+  if (!live()) return; if (e.code === 'KeyE' && !e.repeat) return openUi('bag'); if (e.code === 'KeyH' && !e.repeat) return askHelp(); if (n >= 0) hold(n);
   if (e.code === 'KeyW' && !e.repeat) { if (performance.now() - lastW < 280) dash = true; lastW = performance.now(); } keys[e.code] = true;
 });
 addEventListener('keyup', e => { keys[e.code] = false; if (e.code === 'KeyW') dash = false; }); addEventListener('blur', () => { for (const k in keys) keys[k] = false; down = false; using = 0; });
@@ -336,7 +340,7 @@ function frame(now) {
   requestAnimationFrame(frame); const dt = Math.min(.05, (now - last) / 1000); last = now;
   const T = (Date.now() / 1000 % 1200) / 1200 * Math.PI * 2, up = playing || loading ? Math.sin(T) : .55, day = Math.max(0, Math.min(1, up * 2.6 + .45)); world.day.value = .2 + day * .8; world.time.value = now / 1000 % 6283; world.held.value = playing && GLOW[me.inv[held][0]] ? .85 : 0;
   scene.background.copy(top[0]).lerp(top[1], day).lerp(top[2], Math.max(0, .55 - Math.abs(up) * 2.2)); scene.fog.color.copy(scene.background); const R = world.radius * 16; scene.fog.near = R * .55; scene.fog.far = R * .98;
-  if (loading) { const cx = Math.floor(pos.x / 16), cz = Math.floor(pos.z / 16); let n = 0; for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) if (world.ready((cx + a) * 16, (cz + b) * 16)) n++; document.querySelector('.bar i').style.setProperty('--p', n * 4 + '%'); if (n === 25) { loading = 0; playing = true; $('load').hidden = true; $('hud').hidden = false; draw(); } }
+  if (loading) { const cx = Math.floor(pos.x / 16), cz = Math.floor(pos.z / 16); let n = 0; for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) if (world.ready((cx + a) * 16, (cz + b) * 16)) n++; document.querySelector('.bar i').style.setProperty('--p', n * 4 + '%'); if (n === 25) { loading = 0; playing = true; $('load').hidden = true; $('hud').hidden = false; $('ask').hidden = !!localStorage.getItem(helpKey); draw(); } }
   if (playing) {
     if (me.hp > 0) { move(dt); dig(dt); if (using && now > using && live()) { using = now + 220; use(); } }
     bob = Math.max(0, bob - dt * 5); kick = Math.max(0, kick - dt * 4); const sway = Math.sin(walk) * spin, hop = Math.abs(Math.cos(walk)) * spin;
