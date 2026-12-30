@@ -102,13 +102,20 @@ function draw() {
   if (!$('belt').firstChild) for (let i = 0; i < 9; i++) $('belt').append(Object.assign(document.createElement('div'), { className: 'slot', onpointerdown: () => { if (live()) hold(i); } })); if (!$('t-bag')) $('belt').append(Object.assign(document.createElement('button'), { id: 't-bag', className: 'slot', ariaLabel: 'Inventory', onclick: () => { if (live()) openUi('bag'); } }));
   [...$('belt').children].slice(0, 9).forEach((d, i) => { paint(d, ...me.inv[i]); d.classList.toggle('on', i === held); });
   if (me.hp > 0) spilled = -1; else if (spilled !== me.deaths && (me.inv.some(s => s[1]) || me.armor.some(Boolean))) { spilled = me.deaths; if (ui.open) ui.hide(); const n = me.deaths; queue(() => link.spill(n), 'Could not drop items'); }
-  if ($('fallen').hidden !== me.hp > 0) { $('fallen').hidden = me.hp > 0; if (!me.hp) { play('die'); touch.reset?.(); if (ui.open) ui.hide(); document.exitPointerLock?.(); } }
+  if ($('fallen').hidden !== me.hp > 0) { $('fallen').hidden = me.hp > 0; if (!me.hp) { play('die'); touch.reset?.(); if (ui.open) ui.hide(); paused = false; $('pause').hidden = true; closeHelp(false); document.exitPointerLock?.(); } }
 }
 function hold(i) { held = i; draw(); const id = me.inv[i][0]; $('label').textContent = id ? NAMES[id] : ''; $('label').style.opacity = 1; clearTimeout(hold.t); hold.t = setTimeout(() => $('label').style.opacity = 0, 1400); }
 const grab = () => { if (touch.on) return; try { canvas.requestPointerLock()?.catch?.(() => {}); } catch {} };
 function openUi(kind, at) { ui.at = at ?? null; touch.reset?.(); document.exitPointerLock?.(); down = false; ui.show(kind, me.inv, me.armor); play('click'); }
 function closeUi() { ui.hide(); play('click'); grab(); }
-function pause(v) { paused = v; touch.reset?.(); $('pause').hidden = !v; if (!v) grab(); }
+let helpFrom = null, helpReturn = null;
+const setHelpTab = mode => {
+  document.querySelectorAll('#help .htab').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === mode)));
+  document.querySelectorAll('#help [data-pane]').forEach(p => p.hidden = p.dataset.pane !== mode);
+};
+function openHelp(from) { wake(); play('click'); helpFrom = from; helpReturn = document.activeElement; setHelpTab(touch.on ? 'touch' : 'keys'); if (from === 'pause') $('pause').hidden = true; else $('title').inert = true; $('feed').inert = true; $('help').hidden = false; $('help-close').focus(); }
+function closeHelp(restore = true) { if ($('help').hidden) return; if (restore) play('click'); $('help').hidden = true; $('title').inert = false; $('feed').inert = false; if (restore && helpFrom === 'pause' && paused) $('pause').hidden = false; const el = helpReturn; helpFrom = helpReturn = null; if (restore) el?.focus?.(); }
+function pause(v) { paused = v; touch.reset?.(); if (!v) closeHelp(false); $('pause').hidden = !v; if (!v) grab(); }
 
 function onAccount(key, data) {
   const v = new DataView(data.buffer, data.byteOffset, data.byteLength);
@@ -137,7 +144,7 @@ const poof = q => { play('pop'); for (let i = 0; i < 18; i++) bits.add(q.mesh.po
 const place = p => { pos.set(...p.pos.map(v => v / 100)); vel.set(0, 0, 0); peak = -999; landing = true; };
 
 async function enter(region, btn) {
-  wake(); play('click'); if (touch.on) document.documentElement.requestFullscreen?.()?.catch?.(() => {}); document.querySelectorAll('#regions button').forEach(b => b.disabled = true); const label = btn.firstChild; label.textContent = '…';
+  wake(); play('click'); closeHelp(false); if (touch.on) document.documentElement.requestFullscreen?.()?.catch?.(() => {}); document.querySelectorAll('#regions button').forEach(b => b.disabled = true); $('help-title').disabled = true; const label = btn.firstChild; label.textContent = '…';
   const name = $('name').value.trim(); localStorage.setItem('magiccraft-name', name);
   const old = localStorage.getItem('magiccraft-key') ?? localStorage.getItem('runeholt-key'), kp = old ? Keypair.fromSecretKey(Uint8Array.from(JSON.parse(old))) : Keypair.generate(); localStorage.setItem('magiccraft-key', JSON.stringify([...kp.secretKey]));
   try {
@@ -149,7 +156,7 @@ async function enter(region, btn) {
     await Promise.all([PLAYER_LEN, CHUNK_LEN, HERD_LEN, PILE_LEN, 128].map(async size => (await link.conn.getProgramAccounts(PROGRAM, { filters: [{ dataSize: size }] }).catch(() => [])).forEach(a => { if (!a.pubkey.equals(link.player)) onAccount(a.pubkey, a.account.data); })));
     onAccount(link.player, (await link.conn.getAccountInfo(link.player)).data); place(me); cam.position.set(pos.x, pos.y, pos.z); loading = 1;
     $('title').hidden = true; $('load').hidden = false; grab();
-  } catch (e) { console.error(e); toast(e.message); label.textContent = region.name; document.querySelectorAll('#regions button').forEach(b => b.disabled = false); }
+  } catch (e) { console.error(e); toast(e.message); label.textContent = region.name; document.querySelectorAll('#regions button').forEach(b => b.disabled = false); $('help-title').disabled = false; }
 }
 logo($('logo'), () => !$('title').hidden);
 pingAll(REGIONS.map(r => {
@@ -157,14 +164,17 @@ pingAll(REGIONS.map(r => {
   return { url: r.url, show: v => { p.textContent = v === null ? 'offline' : v + ' ms'; b.dataset.ping = v === null ? 'none' : v < 150 ? 'good' : v < 300 ? 'fair' : 'slow'; }, best: on => b.classList.toggle('best', on) };
 }), () => !$('title').hidden);
 $('name').value = localStorage.getItem('magiccraft-name') ?? localStorage.getItem('runeholt-name') ?? ''; $('rise').onclick = () => { grab(); flushQueue(); line.then(() => { const ixs = []; if (me.inv.some(s => s[1]) || me.armor.some(Boolean)) ixs.push(link.spill(me.deaths)); ixs.push(link.respawn()); queue(() => ixs, 'Could not respawn, try again'); }); }; $('resume').onclick = () => pause(false); $('leave').onclick = () => location.reload();
+$('help-title').onclick = () => openHelp('title'); $('help-pause').onclick = () => openHelp('pause'); $('help-close').onclick = () => closeHelp(); $('help').onclick = e => { if (e.target === $('help')) closeHelp(); };
+document.querySelectorAll('#help .htab').forEach(b => b.onclick = () => { play('click'); setHelpTab(b.dataset.tab); });
 const apply = () => { setVolume('sound', opt.sound / 100); setVolume('music', opt.music / 100); if (world.radius !== opt.far && playing) world.setRadius(opt.far); localStorage.setItem(optKey, JSON.stringify(opt)); };
 for (const k of ['sound', 'music', 'mouse', 'far']) { const i = $('o-' + k); i.value = opt[k]; i.oninput = () => { opt[k] = +i.value; apply(); }; } apply();
 
-const live = () => playing && !ui.open && !paused && me.hp > 0;
+const live = () => playing && !ui.open && !paused && $('help').hidden && me.hp > 0;
 canvas.addEventListener('mousedown', () => { if (live() && document.pointerLockElement !== canvas) grab(); });
 document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement) { down = false; using = 0; for (const k in keys) keys[k] = false; if (live() && !document.hidden) pause(true); } });
 addEventListener('mousemove', e => { if (document.pointerLockElement !== canvas) return; const s = .0022 * opt.mouse / 100; yaw -= e.movementX * s; pitch = Math.max(-1.55, Math.min(1.55, pitch - e.movementY * s)); });
 addEventListener('keydown', e => {
+  if (!$('help').hidden) { if (e.code === 'Escape' && !e.repeat) closeHelp(); return; }
   if (!playing || e.target.tagName === 'INPUT') return; if (['Space', 'Tab'].includes(e.code) || (e.ctrlKey && !e.metaKey)) e.preventDefault(); const n = /^Digit[1-9]$/.test(e.code) ? +e.code[5] - 1 : -1;
   if (e.code === 'Tab') { if (!e.repeat) { toggleFeed(); play('click'); } return; }
   if (ui.open) { if (['KeyE', 'Escape'].includes(e.code) && !e.repeat) closeUi(); else if (n >= 0) ui.swapKey(n); return; }
