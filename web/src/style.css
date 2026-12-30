@@ -119,3 +119,24 @@ body:not(.touch):has(#ask:not([hidden])) #feed{top:74px}
 @media (max-width:540px){.keys{grid-template-columns:1fr}.help-head h3{font-size:18px}}
 @media (max-width:480px){.name p{font-size:16px}#title{gap:20px}}
 @media (max-height:480px){#logo{width:min(440px,70vw)}.name p{font-size:15px}#title{gap:12px}#title .menu{gap:7px}#title input{height:42px}#regions button{height:54px}#pick{font-size:16px;margin:0}#help .panel{padding:10px;gap:8px;max-height:92vh}#help-close{height:38px}}
+/* Chat */
+#chat{position:fixed;left:calc(12px + env(safe-area-inset-left));bottom:140px;width:min(420px,calc(100vw - 24px));font-size:18px;line-height:1.25;pointer-events:none;z-index:3}
+#chat-log{display:flex;flex-direction:column;align-items:flex-start;gap:2px;max-height:190px;overflow:hidden}
+#chat-log div{flex:none;max-width:100%;padding:2px 8px;background:rgba(18,14,9,.62);text-shadow:1px 1px 0 #222;overflow-wrap:anywhere;opacity:0;visibility:hidden;transition:opacity .6s,visibility .6s}
+#chat-log .new,#chat.open #chat-log div{opacity:1;visibility:visible}#chat-log div:not(.new){position:absolute}#chat.open #chat-log div{position:static}
+#chat-log b{font-weight:400}
+#chat.open{pointer-events:auto}#chat.open #chat-log{overflow-y:auto;max-height:min(300px,40vh);touch-action:pan-y}
+#chat-form{margin:6px 0 0}#chat-text{width:100%;height:40px;padding:0 10px;border:3px solid #b69a6b;outline:3px solid #1d160b;background:rgba(23,18,11,.92);color:#fff;font:inherit;user-select:text;-webkit-user-select:text}
+.mute #chat,.mute #t-chat,body:has(#hud[hidden]) #chat,body:has(.shade:not([hidden])) #chat{display:none}
+#t-chat{background-image:linear-gradient(#fff6de,#fff6de),linear-gradient(#fff6de,#fff6de);background-size:22px 14px,6px 6px;background-position:50% 11px,13px 24px;background-repeat:no-repeat}
+.touch #chat{bottom:auto;top:calc(130px + env(safe-area-inset-top));width:min(300px,72vw);font-size:16px}.touch #chat-log{max-height:110px}
+.touch:not(.tall) #chat{left:calc(130px + env(safe-area-inset-left));top:calc(60px + env(safe-area-inset-top));width:min(300px,42vw)}.touch:not(.tall) #chat-log{max-height:64px}
+.touch #chat.open{left:calc(8px + env(safe-area-inset-left));right:calc(8px + env(safe-area-inset-right));top:calc(8px + env(safe-area-inset-top));width:auto;z-index:8;display:flex;flex-direction:column-reverse}.touch #chat.open #chat-log{margin-top:8px;max-height:min(170px,30vh)}
+.touch.tall #tools{left:calc(130px + env(safe-area-inset-left));transform:none;gap:6px}
+/* Players */
+#who .panel{width:min(340px,88vw);max-height:86vh;display:flex;flex-direction:column;gap:10px}#who h3{margin:0;font:700 20px Silkscreen,monospace}
+#who-list{overflow-y:auto;display:grid;gap:4px;touch-action:pan-y}#who-list div{display:flex;align-items:center;gap:10px;padding:5px 8px;background:rgba(79,66,41,.14);border:2px solid rgba(79,66,41,.28)}#who-list i{width:16px;height:16px;outline:2px solid #1d160b}
+#who .btn{height:44px;flex-shrink:0}
+.touch:has(#chat.open) #map,.touch:has(#chat.open) #touch,.touch:has(#chat.open) #ask{display:none}
+@media (max-height:640px) and (min-width:560px){#pause .menu{grid-template-columns:1fr 1fr;width:min(680px,86vw)}#resume{grid-column:1/-1}}
+@media (max-height:480px){#pause .menu{gap:10px}#pause .btn{height:38px}#pause h2{font-size:24px;margin:0}}

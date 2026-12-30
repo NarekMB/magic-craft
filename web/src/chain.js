@@ -137,6 +137,7 @@ export class Link {
   pile(name, at, ...data) { return ix(name, this.openKeys(at), ...data); }
   spill(deaths) { return this.pile('spill', pda('pile', this.worldBytes, this.meBytes, i32(deaths))); }
   leap(pos) { return this.act('leap', i32(...pos)); }
+  say(text) { const t = enc.encode(text); return this.pile('say', pda('chat', this.worldBytes), i32(t.length), t); }
   openHerd(x, z) { return ix('open_herd', this.openKeys(herdKey(this.world, x, z)), i32(x, z)); }
   herd(name, x, z, ...data) { return ix(name, [key(this.me.publicKey, false, true), key(this.world), key(this.player, true), key(herdKey(this.world, x, z), true)], ...data); }
   act(name, ...data) { return ix(name, [key(this.me.publicKey, false, true), key(this.player, true)], ...data); }
@@ -145,7 +146,12 @@ export class Link {
   respawn() { return ix('respawn', [key(this.me.publicKey, false, true), key(this.world), key(this.player, true)]); }
 }
 
-export const PLAYER_LEN = 168, CHUNK_LEN = 4112, HERD_LEN = 176, PILE_LEN = 136, AREA = 48;
+export const PLAYER_LEN = 168, CHUNK_LEN = 4112, HERD_LEN = 176, PILE_LEN = 136, CHAT_LEN = 5136, AREA = 48;
+/** The chat account, oldest message first. */
+export function readChat(b) {
+  const d = new DataView(b.buffer, b.byteOffset, b.byteLength), count = Number(d.getBigUint64(8, true)), n = Math.min(count, 32), text = (o, l) => new TextDecoder().decode(b.slice(o, o + l)).replace(/\0+$/, '');
+  return { count, lines: Array.from({ length: n }, (_, i) => { const o = 16 + (count - n + i) % 32 * 160; return { owner: bs58(b.slice(o, o + 32)), hue: b[o + 3] / 255, name: text(o + 48, 12), text: text(o + 64, b[o + 60]) }; }) };
+}
 export function readHerd(b) {
   const d = new DataView(b.buffer, b.byteOffset, b.byteLength);
   return { cx: d.getInt32(0, true), cz: d.getInt32(4, true), mobs: Array.from({ length: 6 }, (_, i) => { const o = 32 + i * 24; return { pos: [0, 4, 8].map(k => d.getInt32(o + k, true) / 100), yaw: d.getInt16(o + 12, true) / 1000, kind: b[o + 14], hp: b[o + 15], hurt: d.getUint32(o + 16, true), bite: d.getUint32(o + 20, true) }; }) };
@@ -155,7 +161,7 @@ export function readPlayer(b) {
   return {
     owner: new PublicKey(b.slice(0, 32)), pos: [56, 60, 64].map(o => d.getInt32(o, true)),
     yaw: d.getInt16(68, true), pitch: d.getInt16(70, true), hp: b[72], food: b[73], held: b[74],
-    deaths: d.getUint32(76, true), name: new TextDecoder().decode(b.slice(80, 92)).replace(/\0+$/, ''),
+    slot: Number(d.getBigUint64(32, true)), deaths: d.getUint32(76, true), name: new TextDecoder().decode(b.slice(80, 92)).replace(/\0+$/, ''),
     armor: b[75] === 2 ? [...b.slice(92, 96)] : [0, 0, 0, 0],
     inv: Array.from({ length: 36 }, (_, i) => [b[96 + i * 2], b[97 + i * 2]]),
   };

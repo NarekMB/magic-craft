@@ -1,6 +1,6 @@
 // Tab: a live list of every transaction, yours and everyone else's in this region.
 import { PROGRAM } from './chain.js';
-const $ = id => document.getElementById(id), NAME = { step: 'Move', mine: 'Mine', place: 'Place', craft: 'Craft', smelt: 'Smelt', arrange: 'Sort inventory', eat: 'Eat', hurt: 'Take damage', hunt: 'Hit creature', strike: 'Hit player', roam: 'Creatures move', open_herd: 'Load creatures', open_chunk: 'Open chunk', join: 'Join', respawn: 'Respawn', spill: 'Drop items', gather: 'Pick up items', leap: 'Teleport' };
+const $ = id => document.getElementById(id), NAME = { step: 'Move', say: 'Chat', mine: 'Mine', place: 'Place', craft: 'Craft', smelt: 'Smelt', arrange: 'Sort inventory', eat: 'Eat', hurt: 'Take damage', hunt: 'Hit creature', strike: 'Hit player', roam: 'Creatures move', open_herd: 'Load creatures', open_chunk: 'Open chunk', join: 'Join', respawn: 'Respawn', spill: 'Drop items', gather: 'Pick up items', leap: 'Teleport' };
 const rows = new Map(), times = []; let link, total = 0, sub = null, poll = 0, open = false;
 const label = l => { const main = l.filter(n => l.length === 1 || !['step', 'open_chunk'].includes(n)); return [...new Set(main)].map(n => NAME[n] ?? n).join(', '); };
 function prune(now) { while (times.length && now - times[0] > 5000) times.shift(); }

@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id);
 export const touch = { on: matchMedia('(hover: none) and (pointer: coarse)').matches, point: null };
 const mode = v => { touch.on = v; document.body.classList.toggle('touch', v); }; mode(touch.on);
-/** api: keys, live(), turn(dx, dy), tap(), hold(), release(), dash(on), bag(), pause(), feed() */
+/** api: keys, live(), turn(dx, dy), tap(), hold(), release(), dash(on), bag(), pause(), feed(), chat() */
 export function controls(api, canvas) {
   let finger = null, timer = 0, stick = null, lastUp = 0; const { keys } = api, pad = $('pad'), jump = $('jump');
   addEventListener('pointerdown', e => { const v = e.pointerType !== 'mouse'; if (v !== touch.on) { mode(v); dispatchEvent(new Event('resize')); } }, true);
@@ -29,7 +29,7 @@ export function controls(api, canvas) {
   const loose = e => { if (e.pointerId === stick) { stick = null; steer(1, 1); } }; pad.addEventListener('pointerup', loose); pad.addEventListener('pointercancel', loose);
   jump.addEventListener('pointerdown', e => { e.preventDefault(); jump.setPointerCapture(e.pointerId); keys.Space = true; jump.classList.add('on'); });
   for (const t of ['pointerup', 'pointercancel']) jump.addEventListener(t, () => { keys.Space = false; jump.classList.remove('on'); });
-  $('t-pause').onclick = api.pause; $('t-feed').onclick = api.feed;
+  $('t-pause').onclick = api.pause; $('t-feed').onclick = api.feed; $('t-chat').onclick = api.chat;
   // Stops the browser's own zoom, selection and scrolling from stealing a touch.
   for (const n of [canvas, $('touch')]) n.addEventListener('touchstart', e => { if (e.cancelable && !e.target.closest('.tbtn')) e.preventDefault(); }, { passive: false });
   addEventListener('gesturestart', e => e.preventDefault());

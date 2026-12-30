@@ -5,10 +5,12 @@ use ephemeral_rollups_sdk::consts::{EPHEMERAL_VAULT_ID, MAGIC_PROGRAM_ID};
 use ephemeral_rollups_sdk::cpi::DelegateConfig;
 use ephemeral_rollups_sdk::ephemeral_accounts::EphemeralAccount;
 
+pub mod chat;
 pub mod herd;
 pub mod items;
 pub mod recipes;
 pub mod terrain;
+use chat::*;
 use herd::*;
 use items::*;
 use terrain::*;
@@ -582,6 +584,33 @@ pub mod magiccraft {
         Ok(())
     }
 
+    /// Adds a message to the world's chat. The first message ever creates the chat.
+    pub fn say(ctx: Context<OpenChunk>, text: String) -> Result<()> {
+        let w = &ctx.accounts.world;
+        let wk = w.key();
+        let (pk, bump) = Pubkey::find_program_address(&[b"chat", wk.as_ref()], &crate::ID);
+        let info = ctx.accounts.chunk.to_account_info();
+        require_keys_eq!(pk, info.key(), E::BadAccount);
+        let mut pd = ctx.accounts.player.try_borrow_mut_data()?;
+        let p = *load(&mut pd)?;
+        drop(pd);
+        require!(p.owner == ctx.accounts.owner.key().to_bytes(), E::NotYours);
+        if info.data_len() == 0 {
+            EphemeralAccount::new(&w.to_account_info(), &info, &ctx.accounts.vault.to_account_info())
+                .with_signer_seeds(&[
+                    &[b"land", &[w.region], &[w.bump]],
+                    &[b"chat", wk.as_ref(), &[bump]],
+                ])
+                .create(CHAT_LEN as u32)?;
+        }
+        let mut d = info.try_borrow_mut_data()?;
+        require!(d.len() == CHAT_LEN, E::BadAccount);
+        let c: &mut Chat = bytemuck::from_bytes_mut(&mut d);
+        c.world.copy_from_slice(&wk.to_bytes()[..8]);
+        let clock = Clock::get()?;
+        c.add(&p, &text, clock.slot, clock.unix_timestamp)
+    }
+
     pub fn respawn(ctx: Context<Respawn>) -> Result<()> {
         let mut d = ctx.accounts.player.try_borrow_mut_data()?;
         let p = load(&mut d)?;
@@ -719,6 +748,7 @@ pub enum E {
     #[msg("Already full")] Full,
     #[msg("You have fallen")] Dead,
     #[msg("This world is full")] WorldFull,
+    #[msg("That message cannot be sent")] BadText,
 }
 #[cfg(test)]
 mod parity;

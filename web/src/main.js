@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Keypair } from '@solana/web3.js';
-import { REGIONS, PROGRAM, Link, readPlayer, readHerd, PLAYER_LEN, CHUNK_LEN, HERD_LEN, PILE_LEN, AREA } from './chain.js';
+import { REGIONS, PROGRAM, Link, readPlayer, readHerd, PLAYER_LEN, CHUNK_LEN, HERD_LEN, PILE_LEN, CHAT_LEN, AREA } from './chain.js';
 import { World } from './world.js';
 import { NAMES, FOOD, DROPS, SMALL, PASS, GLOW, guard, isArmor, piece, isBlock, hardness } from './items.js';
 import { Screen, paint, hearts } from './ui.js';
@@ -9,6 +9,7 @@ import { pingAll } from './ping.js';
 import { logo } from './logo.js';
 import { drawMap } from './map.js';
 import { watch, toggleFeed } from './feed.js';
+import { chat } from './chat.js';
 import { touch, controls } from './touch.js';
 import { wake, play, ambience, setVolume } from './sound.js';
 const $ = id => document.getElementById(id), V3 = THREE.Vector3;
@@ -16,7 +17,7 @@ const canvas = $('view'), gl = new THREE.WebGLRenderer({ canvas, antialias: !tou
 gl.setPixelRatio(Math.min(devicePixelRatio, touch.on ? 1.5 : 2)); scene.fog = new THREE.Fog(0, 45, 100); scene.background = new THREE.Color(); cam.rotation.order = 'YXZ';
 const fit = () => { gl.setSize(innerWidth, innerHeight, false); hand.cam.fov = innerHeight > innerWidth ? 82 : 60; for (const c of [cam, hand.cam]) { c.aspect = innerWidth / innerHeight; c.updateProjectionMatrix(); } }; addEventListener('resize', fit); fit();
 const zoom = () => { const w = innerWidth, h = innerHeight, tall = h > w; document.body.classList.toggle('tall', tall); $('screen').style.zoom = !touch.on ? Math.min(1, w / 800, h / 560) : tall ? Math.min(1.4, w / 478, h / 760) : Math.min(1.4, w / 770, h / 498); $('hud').style.zoom = !touch.on ? 1 : Math.max(.6, Math.min(1.2, (tall ? w - 12 : w - 2 * (170 + (parseFloat(getComputedStyle($('touch')).paddingLeft) || 0))) / 480)); document.body.style.setProperty('--hud', $('hud').style.zoom); }; addEventListener('resize', zoom); zoom();
-const optKey = touch.on ? 'magiccraft-options-touch' : 'magiccraft-options', saved = JSON.parse(localStorage.getItem(optKey) ?? '{}'), opt = { sound: 80, music: 35, mouse: 100, far: touch.on ? 5 : 7, ...saved };
+const optKey = touch.on ? 'magiccraft-options-touch' : 'magiccraft-options', saved = JSON.parse(localStorage.getItem(optKey) ?? '{}'), opt = { sound: 80, music: 35, mouse: 100, far: touch.on ? 5 : 7, chat: true, ...saved };
 const sky = new Sky(scene), bits = new Particles(scene), drops = new Drops(scene), cracks = new Cracks(scene);
 const box = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.003, 1.003, 1.003)), new THREE.LineBasicMaterial({ color: '#000', transparent: true, opacity: .5 })); box.visible = false; scene.add(box);
 
@@ -102,7 +103,7 @@ function draw() {
   if (!$('belt').firstChild) for (let i = 0; i < 9; i++) $('belt').append(Object.assign(document.createElement('div'), { className: 'slot', onpointerdown: () => { if (live()) hold(i); } })); if (!$('t-bag')) $('belt').append(Object.assign(document.createElement('button'), { id: 't-bag', className: 'slot', ariaLabel: 'Inventory', onclick: () => { if (live()) openUi('bag'); } }));
   [...$('belt').children].slice(0, 9).forEach((d, i) => { paint(d, ...me.inv[i]); d.classList.toggle('on', i === held); });
   if (me.hp > 0) spilled = -1; else if (spilled !== me.deaths && (me.inv.some(s => s[1]) || me.armor.some(Boolean))) { spilled = me.deaths; if (ui.open) ui.hide(); const n = me.deaths; queue(() => link.spill(n), 'Could not drop items'); }
-  if ($('fallen').hidden !== me.hp > 0) { $('fallen').hidden = me.hp > 0; if (!me.hp) { play('die'); touch.reset?.(); if (ui.open) ui.hide(); paused = false; $('pause').hidden = true; closeHelp(false); $('moved').hidden = true; document.exitPointerLock?.(); } }
+  if ($('fallen').hidden !== me.hp > 0) { $('fallen').hidden = me.hp > 0; if (!me.hp) { play('die'); touch.reset?.(); if (ui.open) ui.hide(); paused = false; $('pause').hidden = true; closeHelp(false); $('moved').hidden = $('who').hidden = true; talk.close(); document.exitPointerLock?.(); } }
 }
 function hold(i) { held = i; draw(); const id = me.inv[i][0]; $('label').textContent = id ? NAMES[id] : ''; $('label').style.opacity = 1; clearTimeout(hold.t); hold.t = setTimeout(() => $('label').style.opacity = 0, 1400); }
 const grab = () => { if (touch.on) return; try { canvas.requestPointerLock()?.catch?.(() => {}); } catch {} };
@@ -118,7 +119,20 @@ function openHelp(from) { wake(); play('click'); helpFrom = from; helpReturn = d
 const helpKey = 'magiccraft-help', askHelp = () => { if (live() && !$('ask').hidden) openHelp('game'); };
 function closeMoved() { $('moved').hidden = true; play('click'); grab(); }
 function closeHelp(restore = true) { if ($('help').hidden) return; if (restore) play('click'); $('help').hidden = true; $('feed').inert = false; const from = helpFrom, el = helpReturn; helpFrom = helpReturn = null; if (!restore) return; $('ask').hidden = true; localStorage.setItem(helpKey, '1'); if (from === 'pause') { if (paused) $('pause').hidden = false; el?.focus?.(); } else { $('moved-text').textContent = touch.on ? 'How to play is now in the pause menu.' : 'How to play is now in the Esc menu.'; $('moved').hidden = false; $('moved-ok').focus(); } }
-function pause(v) { paused = v; touch.reset?.(); if (!v) closeHelp(false); $('pause').hidden = !v; if (!v) grab(); }
+function pause(v) { paused = v; touch.reset?.(); if (!v) { closeHelp(false); $('who').hidden = true; } else count(); $('pause').hidden = !v; if (!v) grab(); }
+
+// Everyone who moved or checked in within the last 20 seconds. Idle players check in every 12.
+const present = () => { const now = performance.now(); return [...others.values()].filter(o => now - o.seen < 20000).map(o => ({ name: o.p.name, hue: hue(o.p.owner) })).sort((a, b) => a.name.localeCompare(b.name)); };
+function count() {
+  if (!playing) return; const all = [{ name: me.name, hue: hue(link.me.publicKey), me: true }, ...present()]; $('players').textContent = `Players: ${all.length}`; if ($('who').hidden) return; $('who-head').textContent = `Players: ${all.length}`;
+  $('who-list').replaceChildren(...all.map(p => { const d = document.createElement('div'), i = document.createElement('i'); i.style.background = `hsl(${p.hue * 360},50%,42%)`; d.append(i, (p.name || 'Player') + (p.me ? ' (you)' : '')); return d; }));
+}
+setInterval(() => { if (paused) count(); }, 1000);
+function who(v) { play('click'); $('who').hidden = !v; $('pause').hidden = v; count(); (v ? $('who-close') : $('players')).focus(); }
+const talk = chat({
+  say: text => link.sendAndConfirm(link.say(text)), ready: () => live(), on: () => opt.chat, toast, heard: () => play('pop'), me: () => link.me.publicKey.toBase58(),
+  opened: () => { touch.reset?.(); down = false; using = 0; for (const k in keys) keys[k] = false; }, closed: () => {},
+});
 
 function onAccount(key, data) {
   const v = new DataView(data.buffer, data.byteOffset, data.byteLength);
@@ -132,7 +146,8 @@ function onAccount(key, data) {
     }
     let o = others.get(id); if (!o) { others.set(id, o = { mesh: person(hue(p.owner), p.name), key, to: new V3() }); o.mesh.visible = false; scene.add(o.mesh); }
     if (o.p && p.hp < o.p.hp) play('whack', 0, o.to.distanceTo(pos)); o.p = p; o.seen = o.fresh ? performance.now() : -1e6; o.fresh = true; o.to.set(...p.pos.map(q => q / 100)); if (o.mesh.position.distanceTo(o.to) > 12) o.mesh.position.copy(o.to); holdItem(o.mesh, p.inv[p.held]?.[0] ?? 0); dress(o.mesh, p.armor);
-  } else if (data.length === CHUNK_LEN) { const w = link.worldBytes; if ([0, 1, 2, 3].some(i => data[12 + i] !== w[i])) return; world.applyChunk(v.getInt32(0, true), v.getInt32(4, true), v.getInt32(8, true), data.slice(16)); }
+  } else if (data.length === CHAT_LEN) { const w = link.worldBytes; if (![0, 1, 2, 3, 4, 5, 6, 7].some(i => data[i] !== w[i])) talk.account(data); }
+  else if (data.length === CHUNK_LEN) { const w = link.worldBytes; if ([0, 1, 2, 3].some(i => data[12 + i] !== w[i])) return; world.applyChunk(v.getInt32(0, true), v.getInt32(4, true), v.getInt32(8, true), data.slice(16)); }
   else if (data.length === PILE_LEN || data.length === 128) {
     const w = link.worldBytes, id = key.toBase58(); if ([0, 1, 2, 3, 4, 5, 6, 7].some(i => data[i] !== w[i])) return; const old = piles.get(id); if (old) { scene.remove(old.g); piles.delete(id); }
     const inv = Array.from({ length: (data.length - 56) / 2 }, (_, i) => [data[56 + i * 2], data[57 + i * 2]]).filter(s => s[1]); if (!inv.length) return; const g = new THREE.Group(), at = [8, 12, 16].map(o => v.getInt32(o, true) / 100);
@@ -154,9 +169,12 @@ async function enter(region, btn) {
     openingChunks.clear(); worldHerdsFull = false; serverMe = null; serverAt = 0; lastStep = 0; lastSent = ''; lastPosSent = '';
     link = new Link(region, kp); watch(link); const [w] = await Promise.all([link.conn.getAccountInfo(link.world), link.blockhash().catch(() => null)]); if (!w) throw new Error('This world is offline');
     const seed = new DataView(w.data.buffer, w.data.byteOffset).getUint32(40, true); world.dispose(); world = new World(scene, seed, opt.far);
-    for (const size of [PLAYER_LEN, CHUNK_LEN, HERD_LEN, PILE_LEN, 128]) link.conn.onProgramAccountChange(PROGRAM, a => onAccount(a.accountId, a.accountInfo.data), { commitment: 'processed', filters: [{ dataSize: size }] });
+    talk.reset(); for (const size of [PLAYER_LEN, CHUNK_LEN, HERD_LEN, PILE_LEN, CHAT_LEN, 128]) link.conn.onProgramAccountChange(PROGRAM, a => onAccount(a.accountId, a.accountInfo.data), { commitment: 'processed', filters: [{ dataSize: size }] });
     await link.sendAndConfirm(link.join(name));
-    await Promise.all([PLAYER_LEN, CHUNK_LEN, HERD_LEN, PILE_LEN, 128].map(async size => (await link.conn.getProgramAccounts(PROGRAM, { filters: [{ dataSize: size }] }).catch(() => [])).forEach(a => { if (!a.pubkey.equals(link.player)) onAccount(a.pubkey, a.account.data); })));
+    const slot = await link.conn.getSlot().catch(() => 0);
+    await Promise.all([PLAYER_LEN, CHUNK_LEN, HERD_LEN, PILE_LEN, CHAT_LEN, 128].map(async size => (await link.conn.getProgramAccounts(PROGRAM, { filters: [{ dataSize: size }] }).catch(() => [])).forEach(a => { if (!a.pubkey.equals(link.player)) onAccount(a.pubkey, a.account.data); })));
+    // Players already here count at once, without waiting for their next move. About 100 slots a second.
+    if (slot) for (const o of others.values()) if (o.seen < 0) o.seen = performance.now() - Math.max(0, slot - o.p.slot) * 10;
     onAccount(link.player, (await link.conn.getAccountInfo(link.player)).data); place(me); cam.position.set(pos.x, pos.y, pos.z); loading = 1;
     $('title').hidden = true; $('load').hidden = false; grab();
   } catch (e) { console.error(e); toast(e.message); label.textContent = region.name; document.querySelectorAll('#regions button').forEach(b => b.disabled = false); }
@@ -166,23 +184,24 @@ pingAll(REGIONS.map(r => {
   const b = document.createElement('button'), n = document.createElement('span'), p = document.createElement('small'); n.textContent = r.name; p.textContent = 'ping …'; b.append(n, p); b.onclick = () => enter(r, b); $('regions').append(b);
   return { url: r.url, show: v => { p.textContent = v === null ? 'offline' : v + ' ms'; b.dataset.ping = v === null ? 'none' : v < 150 ? 'good' : v < 300 ? 'fair' : 'slow'; }, best: on => b.classList.toggle('best', on) };
 }), () => !$('title').hidden);
-$('name').value = localStorage.getItem('magiccraft-name') ?? localStorage.getItem('runeholt-name') ?? ''; $('rise').onclick = () => { grab(); flushQueue(); line.then(() => { const ixs = []; if (me.inv.some(s => s[1]) || me.armor.some(Boolean)) ixs.push(link.spill(me.deaths)); ixs.push(link.respawn()); queue(() => ixs, 'Could not respawn, try again'); }); }; $('resume').onclick = () => pause(false); $('leave').onclick = () => location.reload();
+$('name').value = localStorage.getItem('magiccraft-name') ?? localStorage.getItem('runeholt-name') ?? ''; $('rise').onclick = () => { grab(); flushQueue(); line.then(() => { const ixs = []; if (me.inv.some(s => s[1]) || me.armor.some(Boolean)) ixs.push(link.spill(me.deaths)); ixs.push(link.respawn()); queue(() => ixs, 'Could not respawn, try again'); }); }; $('resume').onclick = () => pause(false); $('leave').onclick = () => location.reload(); $('players').onclick = () => who(true); $('who-close').onclick = () => who(false); $('who').onclick = e => { if (e.target === $('who')) who(false); };
 $('ask').onclick = askHelp; $('moved-ok').onclick = closeMoved; $('help-pause').onclick = () => openHelp('pause'); $('help-close').onclick = () => closeHelp(); $('help').onclick = e => { if (e.target === $('help')) closeHelp(); };
 document.querySelectorAll('#help .htab').forEach(b => b.onclick = () => { play('click'); setHelpTab(b.dataset.tab); });
-const apply = () => { setVolume('sound', opt.sound / 100); setVolume('music', opt.music / 100); if (world.radius !== opt.far && playing) world.setRadius(opt.far); localStorage.setItem(optKey, JSON.stringify(opt)); };
-for (const k of ['sound', 'music', 'mouse', 'far']) { const i = $('o-' + k); i.value = opt[k]; i.oninput = () => { opt[k] = +i.value; apply(); }; } apply();
+const apply = () => { $('o-chat').textContent = 'Chat: ' + (opt.chat ? 'On' : 'Off'); document.body.classList.toggle('mute', !opt.chat); setVolume('sound', opt.sound / 100); setVolume('music', opt.music / 100); if (world.radius !== opt.far && playing) world.setRadius(opt.far); localStorage.setItem(optKey, JSON.stringify(opt)); };
+for (const k of ['sound', 'music', 'mouse', 'far']) { const i = $('o-' + k); i.value = opt[k]; i.oninput = () => { opt[k] = +i.value; apply(); }; } apply(); $('o-chat').onclick = () => { opt.chat = !opt.chat; play('click'); apply(); };
 
-const live = () => playing && !ui.open && !paused && $('help').hidden && $('moved').hidden && me.hp > 0;
+const live = () => playing && !ui.open && !paused && !talk.open && $('help').hidden && $('moved').hidden && me.hp > 0;
 canvas.addEventListener('mousedown', () => { if (live() && document.pointerLockElement !== canvas) grab(); });
-document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement) { down = false; using = 0; for (const k in keys) keys[k] = false; if (live() && !document.hidden) pause(true); } });
-addEventListener('mousemove', e => { if (document.pointerLockElement !== canvas) return; const s = .0022 * opt.mouse / 100; yaw -= e.movementX * s; pitch = Math.max(-1.55, Math.min(1.55, pitch - e.movementY * s)); });
+document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement) { down = false; using = 0; for (const k in keys) keys[k] = false; if (talk.open) return talk.close(); if (live() && !document.hidden) pause(true); } });
+addEventListener('mousemove', e => { if (document.pointerLockElement !== canvas || talk.open) return; const s = .0022 * opt.mouse / 100; yaw -= e.movementX * s; pitch = Math.max(-1.55, Math.min(1.55, pitch - e.movementY * s)); });
 addEventListener('keydown', e => {
   if (!$('help').hidden) { if (e.code === 'Escape' && !e.repeat) closeHelp(); return; }
+  if (!$('who').hidden) { if (e.code === 'Escape' && !e.repeat) who(false); return; }
   if (!$('moved').hidden) { if (e.code === 'Escape' && !e.repeat) closeMoved(); return; }
   if (!playing || e.target.tagName === 'INPUT') return; if (['Space', 'Tab'].includes(e.code) || (e.ctrlKey && !e.metaKey)) e.preventDefault(); const n = /^Digit[1-9]$/.test(e.code) ? +e.code[5] - 1 : -1;
   if (e.code === 'Tab') { if (!e.repeat) { toggleFeed(); play('click'); } return; }
   if (ui.open) { if (['KeyE', 'Escape'].includes(e.code) && !e.repeat) closeUi(); else if (n >= 0) ui.swapKey(n); return; }
-  if (!live()) return; if (e.code === 'KeyE' && !e.repeat) return openUi('bag'); if (e.code === 'KeyH' && !e.repeat) return askHelp(); if (n >= 0) hold(n);
+  if (!live()) return; if (e.code === 'KeyE' && !e.repeat) return openUi('bag'); if (e.code === 'KeyH' && !e.repeat) return askHelp(); if (['KeyT', 'Enter'].includes(e.code) && !e.repeat && !e.metaKey && !e.ctrlKey) { e.preventDefault(); return talk.show(); } if (n >= 0) hold(n);
   if (e.code === 'KeyW' && !e.repeat) { if (performance.now() - lastW < 280) dash = true; lastW = performance.now(); } keys[e.code] = true;
 });
 addEventListener('keyup', e => { keys[e.code] = false; if (e.code === 'KeyW') dash = false; }); addEventListener('blur', () => { for (const k in keys) keys[k] = false; down = false; using = 0; });
@@ -192,7 +211,7 @@ addEventListener('mousedown', e => { if (document.pointerLockElement !== canvas 
 
 const look = () => { const p = touch.on && touch.point; if (!p) return new V3(0, 0, -1).applyEuler(cam.rotation); cam.updateMatrixWorld(); return new V3(p.x / innerWidth * 2 - 1, 1 - p.y / innerHeight * 2, .5).unproject(cam).sub(cam.position).normalize(); };
 controls({ keys, live, dash: v => dash = v, release: () => { down = false; using = 0; }, turn: (x, y) => { const s = .0055 * opt.mouse / 100; yaw -= x * s; pitch = Math.max(-1.55, Math.min(1.55, pitch - y * s)); },
-  tap: () => { aim = ray(); if (target()) punch(); else { hand.swing = 0; use(); } }, hold: () => { aim = ray(); down = true; punch(); }, pause: () => { if (live()) { play('click'); pause(true); } }, feed: () => { toggleFeed(); play('click'); } }, canvas);
+  tap: () => { aim = ray(); if (target()) punch(); else { hand.swing = 0; use(); } }, hold: () => { aim = ray(); down = true; punch(); }, pause: () => { if (live()) { play('click'); pause(true); } }, feed: () => { toggleFeed(); play('click'); }, chat: () => talk.show() }, canvas);
 addEventListener('pointerup', () => { if (playing && touch.on) wake(); });
 function target() {
   const d = look(), e = cam.position, wall = aim ? new V3(...aim.at.map(v => v + .5)).distanceTo(e) + .3 : 9; let best = null, near = Math.min(4.5, wall);

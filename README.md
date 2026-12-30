@@ -7,12 +7,13 @@ An original 3D block-survival game that runs on MagicBlock Ephemeral Rollups. Th
     npm run test:play  # plays a full round on a live rollup, add: -- Asia | Europe | US
 
 ## Controls
-WASD move, Space jump, Control or double-tap W run, Shift sneak, left mouse mine or hit, right mouse place, eat, throw or open, E inventory, Tab transaction list, 1 to 9 or wheel pick an item, Esc pause.
+WASD move, Space jump, Control or double-tap W run, Shift sneak, left mouse mine or hit, right mouse place, eat, throw or open, E inventory, T chat, Tab transaction list, 1 to 9 or wheel pick an item, Esc pause.
 
 ## How it works
 - `program/` is the Solana program. Three worlds (Asia, Europe, US) are each delegated to that region's rollup.
 - Terrain is computed from a seed, identically in Rust and JavaScript. Only changes are stored, in 16x16x16 chunks.
 - `web/src/items.js` holds every block, item and recipe. After editing it run `npm run gen`, then rebuild and upgrade the program.
+- Chat is on chain too: each message is a transaction, and each world keeps its last 32.
 - Players use a key made in the browser. No wallet and no SOL needed.
 
 ## Upgrading
