@@ -21,24 +21,81 @@ const sky = new Sky(scene), bits = new Particles(scene), drops = new Drops(scene
 const box = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.003, 1.003, 1.003)), new THREE.LineBasicMaterial({ color: '#000', transparent: true, opacity: .5 })); box.visible = false; scene.add(box);
 
 let world = new World(scene, 7341, 5), link, me, playing = false, paused = false, loading = 0;
-const pos = new V3(8, 74, 8), vel = new V3(), keys = {}, others = new Map(), herds = new Map(), piles = new Map(), pearls = [], asked = new Map(), stats = { ok: 0, fail: 0, last: '' };
-let yaw = 0, pitch = -.15, held = 0, ground = false, peak = 0, aim = null, mining = null, down = false, using = 0, lastStep = 0, lastSent = '', landing = true, sprint = false, dash = false, lastW = 0, walk = 0, bob = 0, stride0 = 0, wasWet = false, burnAt = 0, light = 1, lightAt = 0, roamAt = 0, digTick = 0, spin = 0, eye = 1.62, busy = 0, line = Promise.resolve(), kick = 0, spilled = -1, gatherAt = 0, warping = 0;
+const pos = new V3(8, 74, 8), vel = new V3(), keys = {}, others = new Map(), herds = new Map(), piles = new Map(), pearls = [], asked = new Map(), openingChunks = new Map(), stats = { ok: 0, fail: 0, last: '' };
+let yaw = 0, pitch = -.15, held = 0, ground = false, peak = 0, aim = null, mining = null, down = false, using = 0, lastStep = 0, lastSent = '', lastPosSent = '', landing = true, sprint = false, dash = false, lastW = 0, walk = 0, bob = 0, stride0 = 0, wasWet = false, burnAt = 0, light = 1, lightAt = 0, roamAt = 0, digTick = 0, spin = 0, eye = 1.62, busy = 0, line = Promise.resolve(), kick = 0, spilled = -1, gatherAt = 0, warping = 0, stepInFlight = false, roamInFlight = false, worldHerdsFull = false, serverMe = null, serverAt = 0, lastActAt = 0, syncTimer = 0;
 
 const toast = t => { $('toast').textContent = t; $('toast').style.opacity = 1; clearTimeout(toast.t); toast.t = setTimeout(() => $('toast').style.opacity = 0, 1600); };
+const refresh = async () => { const a = await link.conn.getAccountInfo(link.player).catch(() => null); if (a) onAccount(link.player, a.data); };
+function reconcile(failed = false) {
+  if (busy || ui.open) return;
+  if (failed) {
+    if (serverMe) { me.inv = serverMe.inv.map(s => [...s]); me.armor = [...serverMe.armor]; draw(); }
+    refresh();
+    return;
+  }
+  if (serverMe && serverAt >= lastActAt) {
+    me.inv = serverMe.inv.map(s => [...s]); me.armor = [...serverMe.armor]; draw();
+  } else {
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => { if (!busy && !ui.open) refresh(); }, 600);
+  }
+}
 /** One action, one transaction. If the rollup rejects it, undo runs. */
 async function act(ix, undo) {
-  busy++; try { await link.confirm(await link.send(...[ix].flat())); stats.ok++; return true; }
-  catch (e) { stats.fail++; stats.last = e.message; if (/6009/.test(e.message)) toast('This world is full, build where others have'); undo?.(); return false; } finally { if (!--busy) refresh(); }
+  let ok = false; busy++; lastActAt = performance.now();
+  try { await link.sendAndConfirm([ix].flat()); stats.ok++; ok = true; return true; }
+  catch (e) { stats.fail++; stats.last = e.message; if (/6009/.test(e.message)) toast('This world is full, build where others have'); undo?.(); return false; }
+  finally { if (!--busy) reconcile(!ok); }
 }
-/** Inventory work runs strictly in order, because each step depends on the one before. */
-const queue = (make, label) => { busy++; line = line.then(async () => { if (!await act(make()) && label) toast(label); busy--; if (!busy) refresh(); }); };
-const refresh = async () => { const a = await link.conn.getAccountInfo(link.player).catch(() => null); if (a) onAccount(link.player, a.data); };
+/** Inventory work runs in order, coalescing rapid identical crafts and batching compatible ops into one tx. */
+const pendingOps = []; let flushTimer = 0;
+function flushQueue() {
+  clearTimeout(flushTimer); flushTimer = 0;
+  if (!pendingOps.length) return;
+  const batch = [], seen = { smelt: false };
+  while (pendingOps.length && batch.length < 6) {
+    const next = pendingOps[0];
+    if (batch.length && (next.solo || batch[0].solo || (next.kind === 'smelt' && seen.smelt))) break;
+    if (next.kind === 'smelt') seen.smelt = true;
+    batch.push(pendingOps.shift());
+  }
+  const label = batch.find(o => o.label)?.label;
+  line = line.then(async () => {
+    let ok = false;
+    try {
+      const ixs = batch.flatMap(o => [o.make()].flat());
+      ok = await act(ixs);
+      if (!ok && label) toast(label);
+    } finally {
+      busy -= batch.length;
+      if (!busy) reconcile(!ok);
+    }
+  });
+  if (pendingOps.length) flushQueue();
+}
+function queueOp(op, delay = 0) {
+  busy++;
+  const prev = pendingOps[pendingOps.length - 1];
+  if (op.kind === 'craft' && prev?.kind === 'craft' && prev.key === op.key && prev.times + op.times <= 64) {
+    prev.times += op.times; busy--;
+  } else if (op.kind === 'arrange' && prev?.kind === 'arrange') {
+    prev.make = op.make; busy--;
+  } else pendingOps.push(op);
+  if (delay) { clearTimeout(flushTimer); flushTimer = setTimeout(flushQueue, delay); } else flushQueue();
+}
+const queue = (make, label, solo = true) => queueOp({ kind: 'other', make, label, solo });
 const table = () => ui.at ?? [Math.floor(pos.x), Math.max(0, Math.floor(pos.y)), Math.floor(pos.z)];
 const ui = new Screen({
-  craft: (r, n, grid) => { const at = ui.at; queue(() => link.craft(r, n, grid, at), 'Crafting was rejected'); }, smelt: (i, f, n) => { const at = table(); queue(() => link.smelt(i, f, n, at), 'Smelting was rejected'); },
+  craft: (r, n, grid) => { const at = ui.at, op = { kind: 'craft', key: `${r}:${grid.join()}:${at?.join() ?? ''}`, times: n, label: 'Crafting was rejected', make: () => link.craft(r, op.times, grid, at) }; queueOp(op, 80); },
+  smelt: (i, f, n) => { const at = table(); queueOp({ kind: 'smelt', label: 'Smelting was rejected', make: () => link.smelt(i, f, n, at) }); },
   arrange: wear, close: () => closeUi(), who: () => ({ hue: hue(link.me.publicKey), held: me.inv[held][0] }),
 });
-function wear(inv, armor) { if (JSON.stringify([inv, armor]) !== JSON.stringify([me.inv, me.armor]) || busy) queue(() => link.arrange(inv, armor), 'Could not sort items'); me.inv = inv; me.armor = armor; draw(); }
+function wear(inv, armor, changed = true) {
+  const ref = serverMe ? [serverMe.inv, serverMe.armor] : [me.inv, me.armor];
+  if (changed && JSON.stringify([inv, armor]) !== JSON.stringify(ref)) queueOp({ kind: 'arrange', label: 'Could not sort items', make: () => link.arrange(inv, armor) });
+  else if (pendingOps.length) flushQueue();
+  me.inv = inv; me.armor = armor; draw();
+}
 const hue = k => k.toBytes()[3] / 255;
 function draw() {
   if (!me) return; hearts($('hp'), 'hp', me.hp); hearts($('food'), 'food', me.food); hearts($('guard'), 'def', guard(me.armor) * 5);
@@ -58,18 +115,20 @@ function onAccount(key, data) {
   if (data.length === PLAYER_LEN) {
     const p = readPlayer(data), id = key.toBase58();
     if (key.equals(link.player)) {
+      serverMe = { inv: p.inv.map(s => [...s]), armor: [...p.armor] }; serverAt = performance.now();
+      clearTimeout(syncTimer); syncTimer = 0;
       if (me && p.hp < me.hp) { $('hurt').style.opacity = 1; kick = 1; setTimeout(() => $('hurt').style.opacity = 0, 160); play('hurt'); if (p.hp > 0) shove(); }
       const risen = me?.hp === 0 && p.hp > 0; if (me && (busy || ui.open)) { p.inv = me.inv; p.armor = me.armor; } me = p; if (risen) { place(p); play('rise'); } draw(); return;
     }
     let o = others.get(id); if (!o) { others.set(id, o = { mesh: person(hue(p.owner), p.name), key, to: new V3() }); o.mesh.visible = false; scene.add(o.mesh); }
     if (o.p && p.hp < o.p.hp) play('whack', 0, o.to.distanceTo(pos)); o.p = p; o.seen = o.fresh ? performance.now() : -1e6; o.fresh = true; o.to.set(...p.pos.map(q => q / 100)); if (o.mesh.position.distanceTo(o.to) > 12) o.mesh.position.copy(o.to); holdItem(o.mesh, p.inv[p.held]?.[0] ?? 0); dress(o.mesh, p.armor);
-  } else if (data.length === CHUNK_LEN) { const w = link.world.toBytes(); if ([0, 1, 2, 3].some(i => data[12 + i] !== w[i])) return; world.applyChunk(v.getInt32(0, true), v.getInt32(4, true), v.getInt32(8, true), data.slice(16)); }
+  } else if (data.length === CHUNK_LEN) { const w = link.worldBytes; if ([0, 1, 2, 3].some(i => data[12 + i] !== w[i])) return; world.applyChunk(v.getInt32(0, true), v.getInt32(4, true), v.getInt32(8, true), data.slice(16)); }
   else if (data.length === PILE_LEN || data.length === 128) {
-    const w = link.world.toBytes(), id = key.toBase58(); if ([0, 1, 2, 3, 4, 5, 6, 7].some(i => data[i] !== w[i])) return; const old = piles.get(id); if (old) { scene.remove(old.g); piles.delete(id); }
+    const w = link.worldBytes, id = key.toBase58(); if ([0, 1, 2, 3, 4, 5, 6, 7].some(i => data[i] !== w[i])) return; const old = piles.get(id); if (old) { scene.remove(old.g); piles.delete(id); }
     const inv = Array.from({ length: (data.length - 56) / 2 }, (_, i) => [data[56 + i * 2], data[57 + i * 2]]).filter(s => s[1]); if (!inv.length) return; const g = new THREE.Group(), at = [8, 12, 16].map(o => v.getInt32(o, true) / 100);
     inv.slice(0, 16).forEach(([id], i) => { const m = itemMesh(id), a = i * 2.4, r = .25 + .17 * Math.sqrt(i); m.scale.setScalar(.27); m.position.set(Math.cos(a) * r, .25, Math.sin(a) * r); m.userData.off = i; g.add(m); }); g.position.set(...at); scene.add(g); piles.set(id, { g, key, at });
   } else if (data.length === HERD_LEN) {
-    const w = link.world.toBytes(); if ([0, 1, 2, 3, 4, 5, 6, 7].some(i => data[8 + i] !== w[i])) return;
+    const w = link.worldBytes; if ([0, 1, 2, 3, 4, 5, 6, 7].some(i => data[8 + i] !== w[i])) return;
     const h = readHerd(data), k = h.cx + ',' + h.cz; let o = herds.get(k); if (!o) herds.set(k, o = { ...h, key, mobs: h.mobs.map(m => ({ m, mesh: null, hp: m.hp, flash: 0 })) }); o.seen = performance.now();
     h.mobs.forEach((m, i) => { const q = o.mobs[i], far = Math.hypot(m.pos[0] - pos.x, m.pos[2] - pos.z); if (m.hp < q.hp) { q.flash = 1; if (!q.mine) play('whack', 0, far); q.mine = false; if (!m.hp && q.mesh?.visible) poof(q); } if (m.bite !== q.m.bite && q.m.bite !== undefined && far < 3) q.lunge = 1; q.hp = m.hp; q.m = m; });
   }
@@ -82,10 +141,11 @@ async function enter(region, btn) {
   const name = $('name').value.trim(); localStorage.setItem('magiccraft-name', name);
   const old = localStorage.getItem('magiccraft-key') ?? localStorage.getItem('runeholt-key'), kp = old ? Keypair.fromSecretKey(Uint8Array.from(JSON.parse(old))) : Keypair.generate(); localStorage.setItem('magiccraft-key', JSON.stringify([...kp.secretKey]));
   try {
-    link = new Link(region, kp); watch(link); const w = await link.conn.getAccountInfo(link.world); if (!w) throw new Error('This world is offline');
+    openingChunks.clear(); worldHerdsFull = false; serverMe = null; serverAt = 0; lastStep = 0; lastSent = ''; lastPosSent = '';
+    link = new Link(region, kp); watch(link); const [w] = await Promise.all([link.conn.getAccountInfo(link.world), link.blockhash().catch(() => null)]); if (!w) throw new Error('This world is offline');
     const seed = new DataView(w.data.buffer, w.data.byteOffset).getUint32(40, true); world.dispose(); world = new World(scene, seed, opt.far);
     for (const size of [PLAYER_LEN, CHUNK_LEN, HERD_LEN, PILE_LEN, 128]) link.conn.onProgramAccountChange(PROGRAM, a => onAccount(a.accountId, a.accountInfo.data), { commitment: 'processed', filters: [{ dataSize: size }] });
-    await link.confirm(await link.send(link.join(name)));
+    await link.sendAndConfirm(link.join(name));
     await Promise.all([PLAYER_LEN, CHUNK_LEN, HERD_LEN, PILE_LEN, 128].map(async size => (await link.conn.getProgramAccounts(PROGRAM, { filters: [{ dataSize: size }] }).catch(() => [])).forEach(a => { if (!a.pubkey.equals(link.player)) onAccount(a.pubkey, a.account.data); })));
     onAccount(link.player, (await link.conn.getAccountInfo(link.player)).data); place(me); cam.position.set(pos.x, pos.y, pos.z); loading = 1;
     $('title').hidden = true; $('load').hidden = false; grab();
@@ -96,7 +156,7 @@ pingAll(REGIONS.map(r => {
   const b = document.createElement('button'), n = document.createElement('span'), p = document.createElement('small'); n.textContent = r.name; p.textContent = 'ping …'; b.append(n, p); b.onclick = () => enter(r, b); $('regions').append(b);
   return { url: r.url, show: v => { p.textContent = v === null ? 'offline' : v + ' ms'; b.dataset.ping = v === null ? 'none' : v < 150 ? 'good' : v < 300 ? 'fair' : 'slow'; }, best: on => b.classList.toggle('best', on) };
 }), () => !$('title').hidden);
-$('name').value = localStorage.getItem('magiccraft-name') ?? localStorage.getItem('runeholt-name') ?? ''; $('rise').onclick = () => { grab(); line.then(refresh).then(() => { if (me.inv.some(s => s[1]) || me.armor.some(Boolean)) { const n = me.deaths; queue(() => link.spill(n)); } queue(() => link.respawn(), 'Could not respawn, try again'); }); }; $('resume').onclick = () => pause(false); $('leave').onclick = () => location.reload();
+$('name').value = localStorage.getItem('magiccraft-name') ?? localStorage.getItem('runeholt-name') ?? ''; $('rise').onclick = () => { grab(); flushQueue(); line.then(() => { const ixs = []; if (me.inv.some(s => s[1]) || me.armor.some(Boolean)) ixs.push(link.spill(me.deaths)); ixs.push(link.respawn()); queue(() => ixs, 'Could not respawn, try again'); }); }; $('resume').onclick = () => pause(false); $('leave').onclick = () => location.reload();
 const apply = () => { setVolume('sound', opt.sound / 100); setVolume('music', opt.music / 100); if (world.radius !== opt.far && playing) world.setRadius(opt.far); localStorage.setItem(optKey, JSON.stringify(opt)); };
 for (const k of ['sound', 'music', 'mouse', 'far']) { const i = $('o-' + k); i.value = opt[k]; i.oninput = () => { opt[k] = +i.value; apply(); }; } apply();
 
@@ -128,18 +188,36 @@ function target() {
 }
 function punch() {
   hand.swing = 0; const t = target(); if (!t) { if (!aim) play('swing'); return; } down = false; play('whack');
-  if (t.player) act([stepIx(), link.strike(t.player.key)]); else { t.q.flash = 1; t.q.mine = true; act([stepIx(), link.herd('hunt', t.h.cx, t.h.cz, Uint8Array.of(t.i))]); }
+  if (t.player) act([...maybeStepIx(), link.strike(t.player.key)]); else { t.q.flash = 1; t.q.mine = true; act([...maybeStepIx(), link.herd('hunt', t.h.cx, t.h.cz, Uint8Array.of(t.i))]); }
 }
+const curSig = () => { const posHeld = [pos.x.toFixed(1), pos.y.toFixed(1), pos.z.toFixed(1), held].join(); return { posHeld, full: posHeld + ',' + yaw.toFixed(1) }; };
+const recordStep = (now = performance.now()) => { const s = curSig(); lastStep = now; lastSent = s.full; lastPosSent = s.posHeld; };
 const stepIx = () => link.step([pos.x, pos.y, pos.z].map(v => Math.round(v * 100)), Math.round(yaw * 1000) % 6283, Math.round(pitch * 1000), held);
-const edit = (kind, x, y, z) => [stepIx(), ...(world.hasChunk(x, y, z) ? [] : [link.openChunk(x >> 4, y >> 4, z >> 4)]), link[kind](x, y, z)];
+function maybeStepIx(force = false) {
+  const cx = Math.round(pos.x * 100), cy = Math.round(pos.y * 100), cz = Math.round(pos.z * 100);
+  if (!force && me && me.held === held && Math.abs(me.pos[0] - cx) <= 10 && Math.abs(me.pos[1] - cy) <= 10 && Math.abs(me.pos[2] - cz) <= 10) return [];
+  recordStep(); return [stepIx()];
+}
+async function actEdit(kind, x, y, z, undo) {
+  const ck = (x >> 4) + ',' + (y >> 4) + ',' + (z >> 4), wait = openingChunks.get(ck);
+  if (wait) { busy++; try { await wait; } finally { busy--; } }
+  const needOpen = !world.hasChunk(x, y, z);
+  const ixs = [...maybeStepIx(), ...(needOpen ? [link.openChunk(x >> 4, y >> 4, z >> 4)] : []), link[kind](x, y, z)];
+  const p = act(ixs, undo).then(ok => { if (ok && needOpen) world.markChunk(x, y, z); return ok; });
+  if (needOpen) {
+    const done = p.finally(() => { if (openingChunks.get(ck) === done) openingChunks.delete(ck); });
+    openingChunks.set(ck, done);
+  }
+  return p;
+}
 function use() {
   const s = me.inv[held], sneak = keys.ShiftLeft; if (aim && !sneak) { if (aim.b === 17) return openUi('table', aim.at); if (aim.b === 18) return openUi('furnace', aim.at); }
-  if (FOOD[s[0]] && s[1]) { if (me.food >= 100) return toast('You are full'); hand.swing = 0; play('eat'); const col = [.75, .5, .3], d = look(); for (let i = 0; i < 8; i++) bits.add(cam.position.x + d.x * .5, cam.position.y - .2, cam.position.z + d.z * .5, d.x + Math.random() - .5, 1, d.z + Math.random() - .5, col, .05, .5); me.food = Math.min(100, me.food + FOOD[s[0]]); if (!--s[1]) s[0] = 0; draw(); act([stepIx(), link.act('eat')]); return; }
+  if (FOOD[s[0]] && s[1]) { if (me.food >= 100) return toast('You are full'); hand.swing = 0; play('eat'); const col = [.75, .5, .3], d = look(); for (let i = 0; i < 8; i++) bits.add(cam.position.x + d.x * .5, cam.position.y - .2, cam.position.z + d.z * .5, d.x + Math.random() - .5, 1, d.z + Math.random() - .5, col, .05, .5); me.food = Math.min(100, me.food + FOOD[s[0]]); if (!--s[1]) s[0] = 0; draw(); act([...maybeStepIx(), link.act('eat')]); return; }
   if (isArmor(s[0])) { const inv = me.inv.map(q => [...q]), armor = [...me.armor], i = piece(s[0]), old = armor[i]; armor[i] = s[0]; inv[held] = old ? [old, 1] : [0, 0]; hand.swing = 0; play('click'); wear(inv, armor); return; }
   if (s[0] === 78 && s[1]) { if (warping) return; warping = 1; hand.swing = 0; play('throw'); const d = look(), m = itemMesh(78); m.scale.setScalar(.25); m.position.copy(cam.position).addScaledVector(d, .4); scene.add(m); pearls.push({ m, v: d.multiplyScalar(24).add(new V3(0, 2, 0)), t: 0 }); using = 0; return; }
   if (!aim || !isBlock(s[0]) || !s[1]) return; const id = s[0], [x, y, z] = aim.b === 28 ? aim.at : aim.next, old = world.get(x, y, z);
   if ((old && ![9, 28, 40].includes(old)) || y < 1 || y > 126 || (!SMALL.has(id) && x + 1 > pos.x - .3 && x < pos.x + .3 && z + 1 > pos.z - .3 && z < pos.z + .3 && y + 1 > pos.y && y < pos.y + 1.8) || (SMALL.has(id) && !world.solidAt(x, y - 1, z))) return;
-  hand.swing = 0; play('place', id); world.set(x, y, z, id); if (--s[1] === 0) s[0] = 0; draw(); act(edit('place', x, y, z), () => world.set(x, y, z, old));
+  hand.swing = 0; play('place', id); world.set(x, y, z, id); if (--s[1] === 0) s[0] = 0; draw(); actEdit('place', x, y, z, () => world.set(x, y, z, old));
 }
 function ray() {
   const d = look(), o = cam.position, p = [o.x, o.y, o.z].map(Math.floor), D = [d.x, d.y, d.z], O = [o.x, o.y, o.z], s = D.map(Math.sign), dt = D.map(v => Math.abs(1 / v)), t = D.map((v, i) => v ? ((v > 0 ? p[i] + 1 - O[i] : O[i] - p[i]) * dt[i]) : Infinity); let last = [...p];
@@ -174,7 +252,7 @@ function dig(dt) {
   const k = aim.at.join(); if (mining?.k !== k) { mining = { k, t: 0 }; digTick = 0; } const [h, kind, need0] = hardness(aim.b), tool = me.inv[held][0], tier = tool >= 80 && (tool - 80) % 4 === kind ? ((tool - 80) >> 2) + 1 : 0, need = h / 100 / (1 + 2 * tier);
   mining.t += dt; hand.hit(); cracks.show(aim.at, mining.t / need); if ((digTick -= dt) <= 0) { digTick = .23; play('dig', aim.b); bits.chip(aim.at, aim.next, aim.b); }
   if (mining.t < need) return; mining = null; cracks.show(null, 0); const [x, y, z] = aim.at, old = aim.b, got = tier >= need0 ? DROPS[old] ?? old : 0; world.set(x, y, z, 0); play('smash', old); bits.burst(x, y, z, old, SMALL.has(old) ? 12 : 34); if (got) drops.add(got, x, y, z);
-  act(edit('mine', x, y, z), () => world.set(x, y, z, old));
+  actEdit('mine', x, y, z, () => world.set(x, y, z, old));
 }
 /** Pearls fly here and land here; the program checks the distance and spends the pearl. */
 function fly(dt) {
@@ -183,20 +261,54 @@ function fly(dt) {
     p.m.rotation.y += dt * 9; bits.add(at.x, at.y, at.z, 0, .2, 0, [.55, .35, 1], .06, .5, 0); if (!hit && p.t < 5 && at.y > 1) continue;
     scene.remove(p.m); pearls.splice(pearls.indexOf(p), 1); let y = Math.floor(at.y); while (y < 126 && hits(at.x, y, at.z)) y++; const to = new V3(at.x, y + .01, at.z), from = pos.clone();
     if (!hit || to.distanceTo(pos) > 46 || y - at.y > 4 || me.hp <= 0) { warping = 0; toast('The pearl was too far'); continue; }
-    const back = [stepIx(), link.leap(to.toArray().map(v => Math.round(v * 100)))]; pos.copy(to); vel.set(0, 0, 0); peak = pos.y; play('warp'); for (let i = 0; i < 40; i++) bits.add(pos.x + (Math.random() - .5), pos.y + Math.random() * 1.8, pos.z + (Math.random() - .5), (Math.random() - .5) * 2, Math.random(), (Math.random() - .5) * 2, [.55, .35, 1], .08, .8, 0);
+    const back = [...maybeStepIx(), link.leap(to.toArray().map(v => Math.round(v * 100)))]; pos.copy(to); vel.set(0, 0, 0); peak = pos.y; play('warp'); for (let i = 0; i < 40; i++) bits.add(pos.x + (Math.random() - .5), pos.y + Math.random() * 1.8, pos.z + (Math.random() - .5), (Math.random() - .5) * 2, Math.random(), (Math.random() - .5) * 2, [.55, .35, 1], .08, .8, 0);
     warping = 2; act(back, () => { pos.copy(from); vel.set(0, 0, 0); peak = pos.y; toast('The pearl fizzled'); }).then(() => warping = 0);
   }
 }
 /** Spins items on the ground and collects a pile when you walk over it. */
 function loot(dt, now) {
   for (const p of piles.values()) { const d = Math.hypot(p.at[0] - pos.x, p.at[2] - pos.z); p.g.visible = d < 60; if (!p.g.visible) continue; if (now > (p.lit ?? 0)) { p.lit = now + 500; shine(p.g, world.lightAt(p.at[0], p.at[1] + 1, p.at[2])); } let y = Math.floor(p.at[1] + .5); while (y > p.at[1] - 40 && y > 1 && !world.solidAt(Math.floor(p.at[0]), y - 1, Math.floor(p.at[2]))) y--; p.g.position.y = d < 2.5 ? Math.max(y, p.at[1] - 2) : y; for (const m of p.g.children) { m.rotation.y = now / 700 + m.userData.off; m.position.y = .24 + Math.sin(now / 420 + m.userData.off) * .05; }
-    if (d < 1.7 && Math.abs(p.at[1] - pos.y) < 2.4 && live() && now > gatherAt) { gatherAt = now + 1200; play('pop'); const id = p.key.toBase58(); queue(() => [stepIx(), link.pile('gather', p.key)]); line.then(async () => { const a = await link.conn.getAccountInfo(p.key).catch(() => 0); if (a === null || a?.data?.length === 0) { scene.remove(p.g); piles.delete(id); } }); } }
+    if (d < 1.7 && Math.abs(p.at[1] - pos.y) < 2.4 && live() && now > gatherAt) { gatherAt = now + 1200; play('pop'); const id = p.key.toBase58(); queue(() => [...maybeStepIx(), link.pile('gather', p.key)]); line.then(async () => { const a = await link.conn.getAccountInfo(p.key).catch(() => 0); if (a === null || a?.data?.length === 0) { scene.remove(p.g); piles.delete(id); } }); } }
 }
-/** Keeps nearby creatures moving. Any player close by can send this; the program does the thinking. */
-function roam(now) {
-  if (now < roamAt || !live()) return; roamAt = now + 300; const cx = Math.floor(pos.x / AREA), cz = Math.floor(pos.z / AREA), sx = pos.x / AREA - cx > .5 ? 1 : -1, sz = pos.z / AREA - cz > .5 ? 1 : -1, go = [];
-  for (const [x, z] of [[cx, cz], [cx + sx, cz], [cx, cz + sz], [cx + sx, cz + sz]]) { const k = x + ',' + z, h = herds.get(k); if (h) { if (now - h.seen > 220) go.push(link.herd('roam', x, z)); } else if (now - (asked.get(k) ?? -1e9) > 6000) { asked.set(k, now); link.send(link.openHerd(x, z)).catch(() => {}); } }
-  if (go.length) link.send(...go).catch(() => {});
+/** Coordinates movement heartbeats, creature roaming, and batched herd creation without overlapping sends. */
+function syncTick(now) {
+  if (me.hp <= 0 || warping === 2 || document.hidden) return;
+  const go = [];
+  if (live() && now >= roamAt && !roamInFlight) {
+    const cx = Math.floor(pos.x / AREA), cz = Math.floor(pos.z / AREA), sx = pos.x / AREA - cx > .5 ? 1 : -1, sz = pos.z / AREA - cz > .5 ? 1 : -1;
+    const nearCoords = [[cx, cz], [cx + sx, cz], [cx, cz + sz], [cx + sx, cz + sz]], opens = [];
+    let active = false;
+    for (const [x, z] of nearCoords) {
+      const h = herds.get(x + ',' + z);
+      if (h?.mobs.some(q => q.m.hp && (q.flash > 0 || (q.m.kind === 3 && Math.hypot(q.m.pos[0] - pos.x, q.m.pos[2] - pos.z) < 22)))) { active = true; break; }
+    }
+    const interval = active ? 300 : 500, stale = active ? 240 : 420;
+    roamAt = now + interval;
+    for (const [x, z] of nearCoords) {
+      const k = x + ',' + z, h = herds.get(k);
+      if (h) { if (now - h.seen > stale) go.push(link.herd('roam', x, z)); }
+      else if (!worldHerdsFull && now - (asked.get(k) ?? -1e9) > 6000) { asked.set(k, now); opens.push([x, z]); }
+    }
+    if (opens.length) {
+      const openIxs = [...maybeStepIx(), ...opens.map(([x, z]) => link.openHerd(x, z))];
+      link.sendAndConfirm(openIxs).catch(e => { if (/6009/.test(e.message)) worldHerdsFull = true; });
+    }
+  }
+  const { full, posHeld } = curSig();
+  let nearOther = false; for (const o of others.values()) if (o.mesh.visible) { nearOther = true; break; }
+  const period = full === lastSent ? 12000 : (posHeld === lastPosSent && !nearOther ? 500 : 100);
+  const stepDue = now - lastStep > period;
+  if (go.length) {
+    const withStep = stepDue || full !== lastSent;
+    const ixs = withStep ? [stepIx(), ...go] : go;
+    if (withStep) { lastStep = now; lastSent = full; lastPosSent = posHeld; }
+    roamInFlight = true;
+    link.send(...ixs).catch(() => {}).finally(() => { roamInFlight = false; });
+  } else if (stepDue && !stepInFlight) {
+    lastStep = now; lastSent = full; lastPosSent = posHeld;
+    stepInFlight = true;
+    link.send(stepIx()).catch(() => {}).finally(() => { stepInFlight = false; });
+  }
 }
 function animals(dt, now, day) {
   for (const h of herds.values()) for (const q of h.mobs) {
@@ -220,8 +332,7 @@ function frame(now) {
     bob = Math.max(0, bob - dt * 5); kick = Math.max(0, kick - dt * 4); const sway = Math.sin(walk) * spin, hop = Math.abs(Math.cos(walk)) * spin;
     cam.position.set(pos.x + Math.cos(yaw) * sway * .045, pos.y + eye - hop * .055 - Math.sin(Math.min(1, bob) * Math.PI) * .12, pos.z - Math.sin(yaw) * sway * .045); cam.rotation.set(pitch - hop * .007, yaw, -sway * .006 + Math.sin(kick * Math.PI) * .09);
     const fov = (innerHeight > innerWidth ? 88 : 72) * (sprint ? 1.11 : 1); if (Math.abs(cam.fov - fov) > .05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 9); cam.updateProjectionMatrix(); }
-    aim = live() && (!touch.on || touch.point) ? ray() : null; ui.tick(dt); roam(now);
-    const sig = [pos.x.toFixed(1), pos.y.toFixed(1), pos.z.toFixed(1), yaw.toFixed(1), held].join(); if (me.hp > 0 && warping !== 2 && now - lastStep > (sig === lastSent ? 3000 : 100)) { lastStep = now; lastSent = sig; link.send(stepIx()).catch(() => {}); }
+    aim = live() && (!touch.on || touch.point) ? ray() : null; ui.tick(dt); syncTick(now);
     if (now > lightAt) { lightAt = now + 200; light = Math.max(world.lightAt(pos.x, pos.y + 1.5, pos.z), world.held.value); const deep = world.get(Math.floor(cam.position.x), Math.floor(cam.position.y), Math.floor(cam.position.z)); $('wet').style.opacity = deep === 9 || deep === 40 ? 1 : 0; $('wet').className = deep === 40 ? 'lava' : ''; frame.deep = deep; let open = true; for (let y = Math.floor(pos.y + 2); y < 128; y++) { const b = world.get(Math.floor(pos.x), y, Math.floor(pos.z)); if (b && !PASS.has(b) && ![7, 32, 34].includes(b)) { open = false; break; } } ambience({ sky: open, night: day < .3, wet: deep === 9, high: Math.max(0, (pos.y - 60) / 60) }); }
     if (frame.deep === 9) { scene.fog.near = 2; scene.fog.far = 26; scene.fog.color.copy(murk).multiplyScalar(.3 + day * .7); scene.background.copy(scene.fog.color); }
     if ((torch -= dt) <= 0) { torch = .12; for (let i = 0; i < 26; i++) { const x = Math.floor(pos.x + (Math.random() - .5) * 18), y = Math.floor(pos.y + (Math.random() - .5) * 10), z = Math.floor(pos.z + (Math.random() - .5) * 18), b = world.get(x, y, z); if (b === 16) bits.add(x + .5, y + .78, z + .5, 0, .5, 0, Math.random() < .5 ? [1, .7, .2] : [.4, .4, .4], .05, .7, -.4); else if (b === 40 && !world.get(x, y + 1, z)) bits.add(x + Math.random(), y + .95, z + Math.random(), 0, 2.4, 0, [1, .5, .1], .07, 1, 6); else if (b === 15 && Math.random() < .3) bits.add(x + Math.random(), y + .6, z + Math.random(), 0, .25, 0, [.4, 1, .9], .04, 1.6, 0); } }

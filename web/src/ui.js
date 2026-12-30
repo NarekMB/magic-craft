@@ -23,7 +23,7 @@ export class Screen {
   }
   show(kind, inv, armor) {
     this.armor = [...armor];
-    this.kind = kind; this.open = true; this.inv = inv.map(s => s[1] ? [...s] : [0, 0]); this.grid = Array.from({ length: kind === 'table' ? 9 : kind === 'furnace' ? 3 : 4 }, () => [0, 0]); this.cur = [0, 0]; this.burn = this.heat = this.batch = 0;
+    this.kind = kind; this.open = true; this.inv = inv.map(s => s[1] ? [...s] : [0, 0]); this.snap = JSON.stringify([this.inv, this.armor]); this.grid = Array.from({ length: kind === 'table' ? 9 : kind === 'furnace' ? 3 : 4 }, () => [0, 0]); this.cur = [0, 0]; this.burn = this.heat = this.batch = 0;
     const slot = (at, cls = '') => { const d = el('div', 'slot ' + cls); d.dataset.at = at; d.onpointerdown = e => { e.preventDefault(); if (e.pointerType === 'mouse') return this.press(at, e); if (!e.isPrimary) return; if (d.hasPointerCapture(e.pointerId)) d.releasePointerCapture(e.pointerId); this.finger(at, e); }; d.onpointerenter = () => { this.over = at; this.tip(); }; d.onpointerleave = () => { this.over = null; this.tip(); }; return d; };
     const grid = (n, from, count, pre = 'i') => { const g = el('div', 'grid'); g.style.setProperty('--n', n); for (let i = 0; i < count; i++) g.append(slot(pre + (from + i))); return g; };
     const top = el('div', 'top'), mid = el('div', 'mid'), arrow = el('div', 'arrow', el('i'));
@@ -105,7 +105,8 @@ export class Screen {
   flush() { if (this.batch) this.api.smelt(this.item, this.fuel, this.batch); else if (this.burn) { const s = [this.fuel, 1]; this.stow(s); } this.batch = this.burn = 0; }
   hide() {
     if (!this.open) return; if (this.kind === 'furnace') this.flush(); for (const s of [this.cur, ...this.grid]) if (s[1]) this.stow(s);
-    this.open = false; this.drag = null; this.over = null; this.cur = [0, 0]; $('screen').hidden = true; $('tip').hidden = true; paint($('cursor'), 0, 0); this.dollRun = null; this.api.arrange(this.inv.map(s => s[1] ? [...s] : [0, 0]), [...this.armor]);
+    const outInv = this.inv.map(s => s[1] ? [...s] : [0, 0]), outArmor = [...this.armor];
+    this.open = false; this.drag = null; this.over = null; this.cur = [0, 0]; $('screen').hidden = true; $('tip').hidden = true; paint($('cursor'), 0, 0); this.dollRun = null; this.api.arrange(outInv, outArmor, JSON.stringify([outInv, outArmor]) !== this.snap);
   }
   doll(c) {
     this.dg ??= (() => { const canvas = document.createElement('canvas'), gl = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true }); gl.setSize(224, 300, false); const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(28, 224 / 300, .1, 20); cam.position.set(0, 1.15, -4.9); cam.lookAt(0, 1.02, 0); return { gl, scene, cam }; })();
