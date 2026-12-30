@@ -9,7 +9,7 @@ const THIN = new Set([0, 20, 57, ...SMALL]);
 const ck = (x, z) => x + ',' + z;
 export class World {
   constructor(scene, seed, radius = 6) {
-    Object.assign(this, { scene, seed, radius, cols: new Map(), edits: new Map(), dirty: new Set() });
+    Object.assign(this, { scene, seed, radius, cols: new Map(), edits: new Map(), opened: new Set(), dirty: new Set() });
     const t = new THREE.CanvasTexture(atlas()); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestMipmapLinearFilter; t.anisotropy = 1; t.flipY = false;
     this.day = { value: 1 }; this.time = { value: 0 }; this.held = { value: 0 };
     const lit = (m, wave) => { m.onBeforeCompile = s => { s.uniforms.day = this.day; s.uniforms.time = this.time; s.uniforms.held = this.held;
@@ -37,7 +37,8 @@ export class World {
     if (changed) c.stale = true;
     if (changed) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) this.dirty.add(ck(cx + a, cz + b));
   }
-  hasChunk(x, y, z) { return this.edits.has((x >> 4) + ',' + (y >> 4) + ',' + (z >> 4)); }
+  markChunk(x, y, z) { this.opened.add((x >> 4) + ',' + (y >> 4) + ',' + (z >> 4)); }
+  hasChunk(x, y, z) { const k = (x >> 4) + ',' + (y >> 4) + ',' + (z >> 4); return this.edits.has(k) || this.opened.has(k); }
   get(x, y, z) { if (y < 0) return 10; if (y >= HEIGHT) return 0; const c = this.cols.get(ck(x >> 4, z >> 4)); return c ? c.b[(y << 8) | ((z & 15) << 4) | (x & 15)] : 3; }
   set(x, y, z, v) { const c = this.cols.get(ck(x >> 4, z >> 4)); if (!c) return; c.b[(y << 8) | ((z & 15) << 4) | (x & 15)] = v; c.stale = true;
     this.build(x >> 4, z >> 4); for (const [a, b] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) if ((x + a) >> 4 !== x >> 4 || (z + b) >> 4 !== z >> 4) this.build((x + a) >> 4, (z + b) >> 4); }
