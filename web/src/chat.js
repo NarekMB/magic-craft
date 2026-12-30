@@ -6,14 +6,16 @@ export function chat(api) {
   let count = -1, open = false, sending = false; const log = $('chat-log'), form = $('chat-form'), input = $('chat-text');
   const row = (l, fresh) => { const d = document.createElement('div'), b = document.createElement('b'); b.textContent = l.name || 'Player'; b.style.color = `hsl(${l.hue * 360},75%,74%)`; d.append(b, ' ' + l.text); if (fresh) { d.className = 'new'; setTimeout(() => d.classList.remove('new'), SHOW); } return d; };
   const close = () => { if (!open) return; open = false; form.hidden = true; $('chat').classList.remove('open'); input.blur(); api.closed(); };
-  form.onsubmit = async e => {
-    e.preventDefault(); const text = input.value.trim(); if (sending) return; if (!text) return close();
+  // Not a real form submit: the frame of a post on X blocks those.
+  const send = async () => {
+    const text = input.value.trim(); if (sending) return; if (!text) return close();
     sending = true; input.value = ''; close();
     try { await api.say(text); } catch (e) { api.toast(/6003/.test(e.message) ? 'Wait a moment before sending again' : 'Message not sent'); input.value ||= text; } finally { sending = false; }
   };
   // The program counts bytes, so accents and emoji use up more than one.
   input.oninput = () => { while (bytes(input.value) > 96) input.value = [...input.value].slice(0, -1).join(''); };
-  input.onkeydown = e => { if (e.code === 'Escape') { e.preventDefault(); close(); } };
+  form.onsubmit = e => { e.preventDefault(); send(); };
+  input.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if (!e.repeat) send(); } if (e.code === 'Escape') { e.preventDefault(); close(); } };
   input.onblur = close;
   return {
     get open() { return open; }, close,

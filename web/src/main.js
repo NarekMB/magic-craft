@@ -11,14 +11,15 @@ import { logo } from './logo.js';
 import { drawMap } from './map.js';
 import { watch, toggleFeed } from './feed.js';
 import { chat } from './chat.js';
-import { touch, controls } from './touch.js';
+import { touch, controls, framed } from './touch.js';
+import { store } from './store.js';
 import { wake, play, ambience, setVolume } from './sound.js';
 const $ = id => document.getElementById(id), V3 = THREE.Vector3;
 const canvas = $('view'), gl = new THREE.WebGLRenderer({ canvas, antialias: !touch.on }), scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(72, 1, .06, 700), hand = new Hand();
 gl.setPixelRatio(Math.min(devicePixelRatio, touch.on ? 1.5 : 2)); scene.fog = new THREE.Fog(0, 45, 100); scene.background = new THREE.Color(); cam.rotation.order = 'YXZ';
 const fit = () => { gl.setSize(innerWidth, innerHeight, false); hand.cam.fov = innerHeight > innerWidth ? 82 : 60; for (const c of [cam, hand.cam]) { c.aspect = innerWidth / innerHeight; c.updateProjectionMatrix(); } }; addEventListener('resize', fit); fit();
-const zoom = () => { const w = innerWidth, h = innerHeight, tall = h > w; document.body.classList.toggle('tall', tall); $('screen').style.zoom = !touch.on ? Math.min(1, w / 800, h / 560) : tall ? Math.min(1.4, w / 478, h / 760) : Math.min(1.4, w / 770, h / 498); $('hud').style.zoom = !touch.on ? 1 : Math.max(.6, Math.min(1.2, (tall ? w - 12 : w - 2 * (170 + (parseFloat(getComputedStyle($('touch')).paddingLeft) || 0))) / 480)); document.body.style.setProperty('--hud', $('hud').style.zoom); }; addEventListener('resize', zoom); zoom();
-const optKey = touch.on ? 'magiccraft-options-touch' : 'magiccraft-options', saved = JSON.parse(localStorage.getItem(optKey) ?? '{}'), opt = { sound: 80, music: 35, mouse: 100, far: touch.on ? 5 : 7, chat: true, ...saved };
+const zoom = () => { const w = innerWidth, h = innerHeight, tall = h > w || touch.on && w < 560 && h > w * .8; document.body.classList.toggle('tall', tall); document.body.classList.toggle('box', touch.on && tall && h < 560); $('screen').style.zoom = !touch.on ? Math.min(1, w / 800, h / 560) : tall ? Math.min(1.4, w / 478, h / 760) : Math.min(1.4, w / 770, h / 498); $('hud').style.zoom = !touch.on ? 1 : Math.max(.6, Math.min(1.2, (tall ? w - 12 : w - 2 * (170 + (parseFloat(getComputedStyle($('touch')).paddingLeft) || 0))) / 480)); document.body.style.setProperty('--hud', $('hud').style.zoom); }; addEventListener('resize', zoom); zoom();
+const optKey = touch.on ? 'magiccraft-options-touch' : 'magiccraft-options', saved = JSON.parse(store.getItem(optKey) ?? '{}'), opt = { sound: 80, music: 35, mouse: 100, far: touch.on ? 5 : 7, chat: true, ...saved };
 const sky = new Sky(scene), bits = new Particles(scene), drops = new Drops(scene), cracks = new Cracks(scene);
 const box = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.003, 1.003, 1.003)), new THREE.LineBasicMaterial({ color: '#000', transparent: true, opacity: .5 })); box.visible = false; scene.add(box);
 
@@ -107,7 +108,7 @@ function draw() {
   if ($('fallen').hidden !== me.hp > 0) { $('fallen').hidden = me.hp > 0; if (!me.hp) { play('die'); touch.reset?.(); if (ui.open) ui.hide(); paused = false; $('pause').hidden = true; closeHelp(false); $('moved').hidden = $('who').hidden = true; talk.close(); document.exitPointerLock?.(); } }
 }
 function hold(i) { held = i; draw(); const id = me.inv[i][0]; $('label').textContent = id ? NAMES[id] : ''; $('label').style.opacity = 1; clearTimeout(hold.t); hold.t = setTimeout(() => $('label').style.opacity = 0, 1400); }
-const grab = () => { if (touch.on) return; try { canvas.requestPointerLock()?.catch?.(() => {}); } catch {} };
+const grab = () => { if (touch.on && !touch.probe()) return; try { canvas.requestPointerLock()?.catch?.(() => {}); } catch {} };
 function openUi(kind, at) { ui.at = at ?? null; touch.reset?.(); document.exitPointerLock?.(); down = false; ui.show(kind, me.inv, me.armor); play('click'); }
 function closeUi() { ui.hide(); play('click'); grab(); }
 let helpFrom = null, helpReturn = null;
@@ -119,7 +120,7 @@ function openHelp(from) { wake(); play('click'); helpFrom = from; helpReturn = d
 // The ? icon shows until the guide has been read once. After that it lives in the pause menu.
 const helpKey = 'magiccraft-help', askHelp = () => { if (live() && !$('ask').hidden) openHelp('game'); };
 function closeMoved() { $('moved').hidden = true; play('click'); grab(); }
-function closeHelp(restore = true) { if ($('help').hidden) return; if (restore) play('click'); $('help').hidden = true; $('feed').inert = false; const from = helpFrom, el = helpReturn; helpFrom = helpReturn = null; if (!restore) return; $('ask').hidden = true; localStorage.setItem(helpKey, '1'); if (from === 'pause') { if (paused) $('pause').hidden = false; el?.focus?.(); } else { $('moved-text').textContent = touch.on ? 'How to play is now in the pause menu.' : 'How to play is now in the Esc menu.'; $('moved').hidden = false; $('moved-ok').focus(); } }
+function closeHelp(restore = true) { if ($('help').hidden) return; if (restore) play('click'); $('help').hidden = true; $('feed').inert = false; const from = helpFrom, el = helpReturn; helpFrom = helpReturn = null; if (!restore) return; $('ask').hidden = true; store.setItem(helpKey, '1'); if (from === 'pause') { if (paused) $('pause').hidden = false; el?.focus?.(); } else { $('moved-text').textContent = touch.on ? 'How to play is now in the pause menu.' : 'How to play is now in the Esc menu.'; $('moved').hidden = false; $('moved-ok').focus(); } }
 function pause(v) { paused = v; touch.reset?.(); if (!v) { closeHelp(false); $('who').hidden = true; } else count(); $('pause').hidden = !v; if (!v) grab(); }
 
 // Everyone who moved or checked in within the last 20 seconds. Idle players check in every 12.
@@ -163,9 +164,9 @@ const poof = q => { play('pop'); for (let i = 0; i < 18; i++) bits.add(q.mesh.po
 const place = p => { pos.set(...p.pos.map(v => v / 100)); vel.set(0, 0, 0); peak = -999; landing = true; };
 
 async function enter(region, btn) {
-  wake(); play('click'); closeHelp(false); if (touch.on) document.documentElement.requestFullscreen?.()?.catch?.(() => {}); document.querySelectorAll('#regions button').forEach(b => b.disabled = true); const label = btn.firstChild; label.textContent = '…';
-  const name = $('name').value.trim(); localStorage.setItem('magiccraft-name', name);
-  const old = localStorage.getItem('magiccraft-key') ?? localStorage.getItem('runeholt-key'), kp = old ? Keypair.fromSecretKey(Uint8Array.from(JSON.parse(old))) : Keypair.generate(); localStorage.setItem('magiccraft-key', JSON.stringify([...kp.secretKey]));
+  wake(); play('click'); closeHelp(false); if (framed) grab(); else if (touch.on) document.documentElement.requestFullscreen?.()?.catch?.(() => {}); document.querySelectorAll('#regions button').forEach(b => b.disabled = true); const label = btn.firstChild; label.textContent = '…';
+  const name = $('name').value.trim(); store.setItem('magiccraft-name', name);
+  const old = store.getItem('magiccraft-key') ?? store.getItem('runeholt-key'), kp = old ? Keypair.fromSecretKey(Uint8Array.from(JSON.parse(old))) : Keypair.generate(); store.setItem('magiccraft-key', JSON.stringify([...kp.secretKey]));
   try {
     openingChunks.clear(); worldHerdsFull = false; serverMe = null; serverAt = 0; lastStep = 0; lastSent = ''; lastPosSent = '';
     link = new Link(region, kp); watch(link); const [w] = await Promise.all([link.conn.getAccountInfo(link.world), link.blockhash().catch(() => null)]); if (!w) throw new Error('This world is offline');
@@ -178,7 +179,7 @@ async function enter(region, btn) {
     if (slot) for (const o of others.values()) if (o.seen < 0) o.seen = performance.now() - Math.max(0, slot - o.p.slot) * 10;
     onAccount(link.player, (await link.conn.getAccountInfo(link.player)).data); place(me); cam.position.set(pos.x, pos.y, pos.z); loading = 1;
     $('title').hidden = true; $('load').hidden = false; grab();
-  } catch (e) { console.error(e); toast(e.message); label.textContent = region.name; document.querySelectorAll('#regions button').forEach(b => b.disabled = false); }
+  } catch (e) { console.error(e); document.exitPointerLock?.(); toast(e.message); label.textContent = region.name; document.querySelectorAll('#regions button').forEach(b => b.disabled = false); }
 }
 logo($('logo'), () => !$('title').hidden);
 const doors = REGIONS.map(r => {
@@ -186,15 +187,15 @@ const doors = REGIONS.map(r => {
   return { url: r.url, count: v => { c.hidden = false; c.textContent = v; c.ariaLabel = v + ' online'; c.classList.toggle('none', !v); }, show: v => { p.textContent = v === null ? 'offline' : v + ' ms'; b.dataset.ping = v === null ? 'none' : v < 150 ? 'good' : v < 300 ? 'fair' : 'slow'; }, best: on => b.classList.toggle('best', on) };
 });
 pingAll(doors, () => !$('title').hidden); watchOnline(doors, () => !$('title').hidden);
-$('name').value = localStorage.getItem('magiccraft-name') ?? localStorage.getItem('runeholt-name') ?? ''; $('rise').onclick = () => { grab(); flushQueue(); line.then(() => { const ixs = []; if (me.inv.some(s => s[1]) || me.armor.some(Boolean)) ixs.push(link.spill(me.deaths)); ixs.push(link.respawn()); queue(() => ixs, 'Could not respawn, try again'); }); }; $('resume').onclick = () => pause(false); $('leave').onclick = () => location.reload(); $('players').onclick = () => who(true); $('who-close').onclick = () => who(false); $('who').onclick = e => { if (e.target === $('who')) who(false); };
+$('name').value = store.getItem('magiccraft-name') ?? store.getItem('runeholt-name') ?? ''; $('rise').onclick = () => { grab(); flushQueue(); line.then(() => { const ixs = []; if (me.inv.some(s => s[1]) || me.armor.some(Boolean)) ixs.push(link.spill(me.deaths)); ixs.push(link.respawn()); queue(() => ixs, 'Could not respawn, try again'); }); }; $('resume').onclick = () => pause(false); $('leave').onclick = () => location.reload(); $('players').onclick = () => who(true); $('who-close').onclick = () => who(false); $('who').onclick = e => { if (e.target === $('who')) who(false); };
 $('ask').onclick = askHelp; $('moved-ok').onclick = closeMoved; $('help-pause').onclick = () => openHelp('pause'); $('help-close').onclick = () => closeHelp(); $('help').onclick = e => { if (e.target === $('help')) closeHelp(); };
 document.querySelectorAll('#help .htab').forEach(b => b.onclick = () => { play('click'); setHelpTab(b.dataset.tab); });
-const apply = () => { $('o-chat').textContent = 'Chat: ' + (opt.chat ? 'On' : 'Off'); document.body.classList.toggle('mute', !opt.chat); setVolume('sound', opt.sound / 100); setVolume('music', opt.music / 100); if (world.radius !== opt.far && playing) world.setRadius(opt.far); localStorage.setItem(optKey, JSON.stringify(opt)); };
+const apply = () => { $('o-chat').textContent = 'Chat: ' + (opt.chat ? 'On' : 'Off'); document.body.classList.toggle('mute', !opt.chat); setVolume('sound', opt.sound / 100); setVolume('music', opt.music / 100); if (world.radius !== opt.far && playing) world.setRadius(opt.far); store.setItem(optKey, JSON.stringify(opt)); };
 for (const k of ['sound', 'music', 'mouse', 'far']) { const i = $('o-' + k); i.value = opt[k]; i.oninput = () => { opt[k] = +i.value; apply(); }; } apply(); $('o-chat').onclick = () => { opt.chat = !opt.chat; play('click'); apply(); };
 
 const live = () => playing && !ui.open && !paused && !talk.open && $('help').hidden && $('moved').hidden && me.hp > 0;
 canvas.addEventListener('mousedown', () => { if (live() && document.pointerLockElement !== canvas) grab(); });
-document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement) { down = false; using = 0; for (const k in keys) keys[k] = false; if (talk.open) return talk.close(); if (live() && !document.hidden) pause(true); } });
+document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement && touch.mouse) { touch.mouse = false; touch.set(false); dispatchEvent(new Event('resize')); } if (!document.pointerLockElement) { down = false; using = 0; for (const k in keys) keys[k] = false; if (talk.open) return talk.close(); if (live() && !document.hidden) pause(true); } });
 addEventListener('mousemove', e => { if (document.pointerLockElement !== canvas || talk.open) return; const s = .0022 * opt.mouse / 100; yaw -= e.movementX * s; pitch = Math.max(-1.55, Math.min(1.55, pitch - e.movementY * s)); });
 addEventListener('keydown', e => {
   if (!$('help').hidden) { if (e.code === 'Escape' && !e.repeat) closeHelp(); return; }
@@ -203,11 +204,12 @@ addEventListener('keydown', e => {
   if (!playing || e.target.tagName === 'INPUT') return; if (['Space', 'Tab'].includes(e.code) || (e.ctrlKey && !e.metaKey)) e.preventDefault(); const n = /^Digit[1-9]$/.test(e.code) ? +e.code[5] - 1 : -1;
   if (e.code === 'Tab') { if (!e.repeat) { toggleFeed(); play('click'); } return; }
   if (ui.open) { if (['KeyE', 'Escape'].includes(e.code) && !e.repeat) closeUi(); else if (n >= 0) ui.swapKey(n); return; }
+  if (e.code === 'Escape' && touch.on && !e.repeat && me.hp > 0) { if (paused) pause(false); else if (live()) pause(true); return; }
   if (!live()) return; if (e.code === 'KeyE' && !e.repeat) return openUi('bag'); if (e.code === 'KeyH' && !e.repeat) return askHelp(); if (['KeyT', 'Enter'].includes(e.code) && !e.repeat && !e.metaKey && !e.ctrlKey) { e.preventDefault(); return talk.show(); } if (n >= 0) hold(n);
   if (e.code === 'KeyW' && !e.repeat) { if (performance.now() - lastW < 280) dash = true; lastW = performance.now(); } keys[e.code] = true;
 });
 addEventListener('keyup', e => { keys[e.code] = false; if (e.code === 'KeyW') dash = false; }); addEventListener('blur', () => { for (const k in keys) keys[k] = false; down = false; using = 0; });
-addEventListener('wheel', e => { if (live() && Math.abs(e.deltaY) > 2 && performance.now() - (hold.w ?? 0) > 45) { hold.w = performance.now(); hold((held + Math.sign(e.deltaY) + 9) % 9); } }, { passive: true }); addEventListener('contextmenu', e => e.preventDefault());
+addEventListener('wheel', e => { if (live() && Math.abs(e.deltaY) > 2 && performance.now() - (hold.w ?? 0) > 45) { hold.w = performance.now(); hold((held + Math.sign(e.deltaY) + 9) % 9); } if (framed && live()) e.preventDefault(); }, { passive: !framed }); addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('mouseup', e => { if (e.button === 0) down = false; if (e.button === 2) using = 0; });
 addEventListener('mousedown', e => { if (document.pointerLockElement !== canvas || !live()) return; if (e.button === 0) { down = true; punch(); } if (e.button === 2) { using = performance.now() + 260; use(); } });
 
@@ -361,7 +363,7 @@ function frame(now) {
   requestAnimationFrame(frame); const dt = Math.min(.05, (now - last) / 1000); last = now;
   const T = (Date.now() / 1000 % 1200) / 1200 * Math.PI * 2, up = playing || loading ? Math.sin(T) : .55, day = Math.max(0, Math.min(1, up * 2.6 + .45)); world.day.value = .2 + day * .8; world.time.value = now / 1000 % 6283; world.held.value = playing && GLOW[me.inv[held][0]] ? .85 : 0;
   scene.background.copy(top[0]).lerp(top[1], day).lerp(top[2], Math.max(0, .55 - Math.abs(up) * 2.2)); scene.fog.color.copy(scene.background); const R = world.radius * 16; scene.fog.near = R * .55; scene.fog.far = R * .98;
-  if (loading) { const cx = Math.floor(pos.x / 16), cz = Math.floor(pos.z / 16); let n = 0; for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) if (world.ready((cx + a) * 16, (cz + b) * 16)) n++; document.querySelector('.bar i').style.setProperty('--p', n * 4 + '%'); if (n === 25) { loading = 0; playing = true; $('load').hidden = true; $('hud').hidden = false; count(); $('ask').hidden = !!localStorage.getItem(helpKey); draw(); } }
+  if (loading) { const cx = Math.floor(pos.x / 16), cz = Math.floor(pos.z / 16); let n = 0; for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) if (world.ready((cx + a) * 16, (cz + b) * 16)) n++; document.querySelector('.bar i').style.setProperty('--p', n * 4 + '%'); if (n === 25) { loading = 0; playing = true; $('load').hidden = true; $('hud').hidden = false; count(); $('ask').hidden = !!store.getItem(helpKey); draw(); } }
   if (playing) {
     if (me.hp > 0) { move(dt); dig(dt); if (using && now > using && live()) { using = now + 220; use(); } }
     bob = Math.max(0, bob - dt * 5); kick = Math.max(0, kick - dt * 4); const sway = Math.sin(walk) * spin, hop = Math.abs(Math.cos(walk)) * spin;
