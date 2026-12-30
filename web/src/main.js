@@ -5,6 +5,7 @@ import { World } from './world.js';
 import { NAMES, FOOD, DROPS, SMALL, PASS, GLOW, guard, isArmor, piece, isBlock, hardness } from './items.js';
 import { Screen, paint, hearts } from './ui.js';
 import { Hand, Particles, Drops, Cracks, Sky, itemMesh, creature, person, holdItem, dress, stride, shine } from './fx.js';
+import { pingAll } from './ping.js';
 import { drawMap } from './map.js';
 import { watch, toggleFeed } from './feed.js';
 import { touch, controls } from './touch.js';
@@ -76,7 +77,7 @@ const poof = q => { play('pop'); for (let i = 0; i < 18; i++) bits.add(q.mesh.po
 const place = p => { pos.set(...p.pos.map(v => v / 100)); vel.set(0, 0, 0); peak = -999; landing = true; };
 
 async function enter(region, btn) {
-  wake(); play('click'); if (touch.on) document.documentElement.requestFullscreen?.()?.catch?.(() => {}); document.querySelectorAll('#regions button').forEach(b => b.disabled = true); btn.textContent = '…';
+  wake(); play('click'); if (touch.on) document.documentElement.requestFullscreen?.()?.catch?.(() => {}); document.querySelectorAll('#regions button').forEach(b => b.disabled = true); const label = btn.firstChild; label.textContent = '…';
   const name = $('name').value.trim(); localStorage.setItem('magiccraft-name', name);
   const old = localStorage.getItem('magiccraft-key') ?? localStorage.getItem('runeholt-key'), kp = old ? Keypair.fromSecretKey(Uint8Array.from(JSON.parse(old))) : Keypair.generate(); localStorage.setItem('magiccraft-key', JSON.stringify([...kp.secretKey]));
   try {
@@ -87,9 +88,12 @@ async function enter(region, btn) {
     await Promise.all([PLAYER_LEN, CHUNK_LEN, HERD_LEN, PILE_LEN, 128].map(async size => (await link.conn.getProgramAccounts(PROGRAM, { filters: [{ dataSize: size }] }).catch(() => [])).forEach(a => { if (!a.pubkey.equals(link.player)) onAccount(a.pubkey, a.account.data); })));
     onAccount(link.player, (await link.conn.getAccountInfo(link.player)).data); place(me); cam.position.set(pos.x, pos.y, pos.z); loading = 1;
     $('title').hidden = true; $('load').hidden = false; grab();
-  } catch (e) { console.error(e); toast(e.message); btn.textContent = region.name; document.querySelectorAll('#regions button').forEach(b => b.disabled = false); }
+  } catch (e) { console.error(e); toast(e.message); label.textContent = region.name; document.querySelectorAll('#regions button').forEach(b => b.disabled = false); }
 }
-for (const r of REGIONS) { const b = document.createElement('button'); b.textContent = r.name; b.onclick = () => enter(r, b); $('regions').append(b); }
+pingAll(REGIONS.map(r => {
+  const b = document.createElement('button'), n = document.createElement('span'), p = document.createElement('small'); n.textContent = r.name; p.textContent = 'ping …'; b.append(n, p); b.onclick = () => enter(r, b); $('regions').append(b);
+  return { url: r.url, show: v => { p.textContent = v === null ? 'offline' : v + ' ms'; b.dataset.ping = v === null ? 'none' : v < 150 ? 'good' : v < 300 ? 'fair' : 'slow'; }, best: on => b.classList.toggle('best', on) };
+}), () => !$('title').hidden);
 $('name').value = localStorage.getItem('magiccraft-name') ?? localStorage.getItem('runeholt-name') ?? ''; $('rise').onclick = () => { grab(); line.then(refresh).then(() => { if (me.inv.some(s => s[1]) || me.armor.some(Boolean)) { const n = me.deaths; queue(() => link.spill(n)); } queue(() => link.respawn(), 'Could not respawn, try again'); }); }; $('resume').onclick = () => pause(false); $('leave').onclick = () => location.reload();
 const apply = () => { setVolume('sound', opt.sound / 100); setVolume('music', opt.music / 100); if (world.radius !== opt.far && playing) world.setRadius(opt.far); localStorage.setItem(optKey, JSON.stringify(opt)); };
 for (const k of ['sound', 'music', 'mouse', 'far']) { const i = $('o-' + k); i.value = opt[k]; i.oninput = () => { opt[k] = +i.value; apply(); }; } apply();
