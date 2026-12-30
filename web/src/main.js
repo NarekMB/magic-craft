@@ -6,6 +6,7 @@ import { NAMES, FOOD, DROPS, SMALL, PASS, GLOW, guard, isArmor, piece, isBlock, 
 import { Screen, paint, hearts } from './ui.js';
 import { Hand, Particles, Drops, Cracks, Sky, itemMesh, creature, person, holdItem, dress, stride, shine } from './fx.js';
 import { pingAll } from './ping.js';
+import { logo } from './logo.js';
 import { drawMap } from './map.js';
 import { watch, toggleFeed } from './feed.js';
 import { touch, controls } from './touch.js';
@@ -90,6 +91,7 @@ async function enter(region, btn) {
     $('title').hidden = true; $('load').hidden = false; grab();
   } catch (e) { console.error(e); toast(e.message); label.textContent = region.name; document.querySelectorAll('#regions button').forEach(b => b.disabled = false); }
 }
+logo($('logo'), () => !$('title').hidden);
 pingAll(REGIONS.map(r => {
   const b = document.createElement('button'), n = document.createElement('span'), p = document.createElement('small'); n.textContent = r.name; p.textContent = 'ping …'; b.append(n, p); b.onclick = () => enter(r, b); $('regions').append(b);
   return { url: r.url, show: v => { p.textContent = v === null ? 'offline' : v + ' ms'; b.dataset.ping = v === null ? 'none' : v < 150 ? 'good' : v < 300 ? 'fair' : 'slow'; }, best: on => b.classList.toggle('best', on) };

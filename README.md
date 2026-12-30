@@ -1,4 +1,4 @@
-# Magic Craft
+# MagicCraft
 
 An original 3D block-survival game that runs on MagicBlock Ephemeral Rollups. There is no game server: every action is a transaction. Experiment on devnet; not affiliated with any other game.
 
