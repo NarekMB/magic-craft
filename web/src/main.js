@@ -6,6 +6,7 @@ import { NAMES, FOOD, DROPS, SMALL, PASS, GLOW, guard, isArmor, piece, isBlock, 
 import { Screen, paint, hearts } from './ui.js';
 import { Hand, Particles, Drops, Cracks, Sky, itemMesh, creature, person, holdItem, dress, stride, shine } from './fx.js';
 import { pingAll } from './ping.js';
+import { watchOnline } from './online.js';
 import { logo } from './logo.js';
 import { drawMap } from './map.js';
 import { watch, toggleFeed } from './feed.js';
@@ -124,10 +125,10 @@ function pause(v) { paused = v; touch.reset?.(); if (!v) { closeHelp(false); $('
 // Everyone who moved or checked in within the last 20 seconds. Idle players check in every 12.
 const present = () => { const now = performance.now(); return [...others.values()].filter(o => now - o.seen < 20000).map(o => ({ name: o.p.name, hue: hue(o.p.owner) })).sort((a, b) => a.name.localeCompare(b.name)); };
 function count() {
-  if (!playing) return; const all = [{ name: me.name, hue: hue(link.me.publicKey), me: true }, ...present()]; $('players').textContent = `Players: ${all.length}`; if ($('who').hidden) return; $('who-head').textContent = `Players: ${all.length}`;
+  if (!playing) return; const all = [{ name: me.name, hue: hue(link.me.publicKey), me: true }, ...present()]; $('online').textContent = all.length; $('players').textContent = `Players: ${all.length}`; if ($('who').hidden) return; $('who-head').textContent = `Players: ${all.length}`;
   $('who-list').replaceChildren(...all.map(p => { const d = document.createElement('div'), i = document.createElement('i'); i.style.background = `hsl(${p.hue * 360},50%,42%)`; d.append(i, (p.name || 'Player') + (p.me ? ' (you)' : '')); return d; }));
 }
-setInterval(() => { if (paused) count(); }, 1000);
+setInterval(() => count(), 1000);
 function who(v) { play('click'); $('who').hidden = !v; $('pause').hidden = v; count(); (v ? $('who-close') : $('players')).focus(); }
 const talk = chat({
   say: text => link.sendAndConfirm(link.say(text)), ready: () => live(), on: () => opt.chat, toast, heard: () => play('pop'), me: () => link.me.publicKey.toBase58(),
@@ -180,10 +181,11 @@ async function enter(region, btn) {
   } catch (e) { console.error(e); toast(e.message); label.textContent = region.name; document.querySelectorAll('#regions button').forEach(b => b.disabled = false); }
 }
 logo($('logo'), () => !$('title').hidden);
-pingAll(REGIONS.map(r => {
-  const b = document.createElement('button'), n = document.createElement('span'), p = document.createElement('small'); n.textContent = r.name; p.textContent = 'ping …'; b.append(n, p); b.onclick = () => enter(r, b); $('regions').append(b);
-  return { url: r.url, show: v => { p.textContent = v === null ? 'offline' : v + ' ms'; b.dataset.ping = v === null ? 'none' : v < 150 ? 'good' : v < 300 ? 'fair' : 'slow'; }, best: on => b.classList.toggle('best', on) };
-}), () => !$('title').hidden);
+const doors = REGIONS.map(r => {
+  const b = document.createElement('button'), n = document.createElement('span'), p = document.createElement('small'), c = document.createElement('i'); c.className = 'folk'; c.hidden = true; n.textContent = r.name; p.textContent = 'ping …'; b.append(n, p, c); b.onclick = () => enter(r, b); $('regions').append(b);
+  return { url: r.url, count: v => { c.hidden = false; c.textContent = v; c.ariaLabel = v + ' online'; c.classList.toggle('none', !v); }, show: v => { p.textContent = v === null ? 'offline' : v + ' ms'; b.dataset.ping = v === null ? 'none' : v < 150 ? 'good' : v < 300 ? 'fair' : 'slow'; }, best: on => b.classList.toggle('best', on) };
+});
+pingAll(doors, () => !$('title').hidden); watchOnline(doors, () => !$('title').hidden);
 $('name').value = localStorage.getItem('magiccraft-name') ?? localStorage.getItem('runeholt-name') ?? ''; $('rise').onclick = () => { grab(); flushQueue(); line.then(() => { const ixs = []; if (me.inv.some(s => s[1]) || me.armor.some(Boolean)) ixs.push(link.spill(me.deaths)); ixs.push(link.respawn()); queue(() => ixs, 'Could not respawn, try again'); }); }; $('resume').onclick = () => pause(false); $('leave').onclick = () => location.reload(); $('players').onclick = () => who(true); $('who-close').onclick = () => who(false); $('who').onclick = e => { if (e.target === $('who')) who(false); };
 $('ask').onclick = askHelp; $('moved-ok').onclick = closeMoved; $('help-pause').onclick = () => openHelp('pause'); $('help-close').onclick = () => closeHelp(); $('help').onclick = e => { if (e.target === $('help')) closeHelp(); };
 document.querySelectorAll('#help .htab').forEach(b => b.onclick = () => { play('click'); setHelpTab(b.dataset.tab); });
@@ -359,7 +361,7 @@ function frame(now) {
   requestAnimationFrame(frame); const dt = Math.min(.05, (now - last) / 1000); last = now;
   const T = (Date.now() / 1000 % 1200) / 1200 * Math.PI * 2, up = playing || loading ? Math.sin(T) : .55, day = Math.max(0, Math.min(1, up * 2.6 + .45)); world.day.value = .2 + day * .8; world.time.value = now / 1000 % 6283; world.held.value = playing && GLOW[me.inv[held][0]] ? .85 : 0;
   scene.background.copy(top[0]).lerp(top[1], day).lerp(top[2], Math.max(0, .55 - Math.abs(up) * 2.2)); scene.fog.color.copy(scene.background); const R = world.radius * 16; scene.fog.near = R * .55; scene.fog.far = R * .98;
-  if (loading) { const cx = Math.floor(pos.x / 16), cz = Math.floor(pos.z / 16); let n = 0; for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) if (world.ready((cx + a) * 16, (cz + b) * 16)) n++; document.querySelector('.bar i').style.setProperty('--p', n * 4 + '%'); if (n === 25) { loading = 0; playing = true; $('load').hidden = true; $('hud').hidden = false; $('ask').hidden = !!localStorage.getItem(helpKey); draw(); } }
+  if (loading) { const cx = Math.floor(pos.x / 16), cz = Math.floor(pos.z / 16); let n = 0; for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) if (world.ready((cx + a) * 16, (cz + b) * 16)) n++; document.querySelector('.bar i').style.setProperty('--p', n * 4 + '%'); if (n === 25) { loading = 0; playing = true; $('load').hidden = true; $('hud').hidden = false; count(); $('ask').hidden = !!localStorage.getItem(helpKey); draw(); } }
   if (playing) {
     if (me.hp > 0) { move(dt); dig(dt); if (using && now > using && live()) { using = now + 220; use(); } }
     bob = Math.max(0, bob - dt * 5); kick = Math.max(0, kick - dt * 4); const sway = Math.sin(walk) * spin, hop = Math.abs(Math.cos(walk)) * spin;
