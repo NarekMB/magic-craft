@@ -87,3 +87,7 @@ body:has(#hud[hidden]) #touch,body:has(.shade:not([hidden])) #touch{display:none
 #map{position:fixed;left:calc(12px + env(safe-area-inset-left));top:calc(12px + env(safe-area-inset-top));width:144px;height:144px;border:4px solid;border-color:var(--hi) var(--lo) var(--lo) var(--hi);outline:3px solid #1d160b;pointer-events:none}
 .touch #map{width:104px;height:104px;border-width:3px}.touch.tall #feed{top:calc(130px + env(safe-area-inset-top))}
 body:has(#hud[hidden]) #map{display:none}
+/* Start screen small print */
+.name p{margin:26px auto 0;max-width:88vw;text-align:center;font-size:17px;color:#e9dfc6;opacity:.72;text-shadow:1px 1px 0 #222;text-wrap:balance}
+#legal{position:absolute;left:calc(14px + env(safe-area-inset-left));bottom:calc(12px + env(safe-area-inset-bottom));max-width:min(420px,calc(100vw - 28px));font-size:14px;color:#e9dfc6;opacity:.65;text-shadow:1px 1px 0 #222}
+@media (max-height:480px){.name p{margin-top:16px;font-size:15px}#legal{max-width:none;font-size:13px}}
