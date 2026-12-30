@@ -1,0 +1,21 @@
+[package]
+name = "magiccraft"
+version = "0.1.0"
+edition = "2021"
+description = "Magic Craft: an original on-chain block-survival world"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[features]
+default = []
+no-entrypoint = []
+cpi = ["no-entrypoint"]
+no-idl = []
+no-log-ix-name = []
+idl-build = ["anchor-lang/idl-build"]
+
+[dependencies]
+anchor-lang = "1.0.2"
+ephemeral-rollups-sdk = { version = "0.18.1", features = ["anchor"] }
+bytemuck = { version = "1", features = ["derive", "min_const_generics"] }

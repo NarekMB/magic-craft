@@ -1,0 +1,21 @@
+// Bare hands to iron armor and an iron sword on a live rollup.
+import { Keypair } from '@solana/web3.js';
+import { REGIONS, Link, readPlayer } from '../web/src/chain.js';
+import { live } from './live.mjs';
+import { NAMES, match, hardness } from '../web/src/items.js';
+const region = REGIONS.find(r => r.name === (process.argv[2] ?? 'Asia')), l = new Link(region, Keypair.generate()), SEED = 7341 + region.id * 1009, nap = ms => new Promise(r => setTimeout(r, ms));
+const state = async () => readPlayer((await l.conn.getAccountInfo(l.player, 'processed')).data), run = async (...x) => l.confirm(await l.send(...x)), say = (...a) => console.log('PASS ', ...a);
+await run(l.join('Smith')); let p = await state(), cur = [...p.pos], held = 0; const now = await live(l, SEED), used = new Set(), at = (x, y, z) => used.has([x, y, z].join()) ? 0 : now(x, y, z);
+const near = want => { const [X, Y, Z] = cur.map(v => Math.floor(v / 100)); let best, d = 1e9; for (let a = -40; a <= 40; a++) for (let c = -40; c <= 40; c++) for (let y = 5; y < 90; y++) { const k = Math.hypot(a, c, y - Y); if (k < d && at(X + a, y, Z + c) === want) { best = [X + a, y, Z + c]; d = k; } } return best; };
+const go = async t => { const g = [t[0] * 100 + 50, t[1] * 100, t[2] * 100 + 150]; while (cur.some((v, i) => v !== g[i])) { cur = cur.map((v, i) => v + Math.max(-150, Math.min(150, g[i] - v))); await run(l.step(cur, 0, 0, held)); } };
+const total = async () => (await state()).inv.reduce((a, s) => a + s[1], 0);
+const dig = async (want, tier, n) => { const goal = await total() + n; for (let tries = 0; await total() < goal; tries++) { if (tries > n * 4) throw new Error('could not gather ' + NAMES[want]); const t = near(want); if (!t) throw new Error('none near: ' + NAMES[want]); await go(t); await nap(hardness(want)[0] * 10 / (1 + 2 * tier) + 60); used.add(t.join()); await run(l.openChunk(...t.map(v => v >> 4)), l.mine(...t)).catch(e => { if (!e.message.includes('6004')) throw e; }); } }; // 6004: someone already mined it
+const craft = (g, times = 1, st) => run(l.craft(match(g), times, g, st)), hold = async id => { p = await state(); const inv = p.inv, k = inv.findIndex(s => s[0] === id && s[1]); if (k) { [inv[0], inv[k]] = [inv[k], inv[0]]; await run(l.arrange(inv, p.armor)); } };
+const setup = async id => { const [x, y, z] = cur.map(v => Math.floor(v / 100)); await hold(id); for (const t of [[x, y + 2, z], [x + 1, y + 2, z], [x, y + 3, z], [x + 1, y, z], [x - 1, y + 2, z], [x, y + 2, z + 1], [x, y + 2, z - 1]]) if ([0, 9].includes(at(...t))) if (await run(l.openChunk(...t.map(v => v >> 4)), l.place(...t)).catch(e => { if (!e.message.includes('6004')) throw e; })) return t; throw new Error('no room'); };
+await dig(6, 0, 4); await craft([6, 0, 0, 0, 0, 0, 0, 0, 0], 4); await craft([8, 0, 0, 8, 0, 0, 0, 0, 0], 2); await craft([8, 8, 0, 8, 8, 0, 0, 0, 0]); const T = await setup(17); await craft([8, 8, 8, 0, 64, 0, 0, 64, 0], 1, T); say('wooden pickaxe');
+await hold(80); await dig(3, 1, 11); const back = [T[0], T[1] - 2, T[2] - 1]; await go(back); await craft([19, 19, 19, 0, 64, 0, 0, 64, 0], 1, T); await craft([19, 19, 19, 19, 0, 19, 19, 19, 19], 1, T); say('stone pickaxe and furnace');
+await hold(84); await dig(13, 2, 10); await dig(11, 2, 2); p = await state(); say('mined', p.inv.filter(s => s[1]).map(s => `${s[1]} ${NAMES[s[0]]}`).join(', '));
+await go(back); const F = await setup(18); await nap(5200); await run(l.smelt(72, 65, 8, F)); await nap(1400); await run(l.smelt(72, 65, 2, F)); say('smelted 10 iron');
+const I = 67; await craft([I, 0, I, I, I, I, I, I, I], 1, T); await craft([0, I, 0, 0, I, 0, 0, 64, 0], 1, T); p = await state(); say('bag', p.inv.filter(s => s[1]).map(s => `${s[1]} ${NAMES[s[0]]}`).join(', '));
+const inv = p.inv.map(s => s[0] === 105 ? [0, 0] : s); let no = ''; await run(l.arrange(inv, [105, 0, 0, 0])).catch(e => no = e.message); if (!no) throw new Error('chestplate went on the head'); say('wrong slot rejected'); await run(l.arrange(inv, [0, 105, 0, 0])); p = await state(); if (p.armor[1] !== 105) throw new Error('not worn'); say('wearing', NAMES[p.armor[1]]);
+await run(l.act('hurt', Uint8Array.of(100))); p = await state(); await run(l.spill(p.deaths)); p = await state(); if (p.armor[1]) throw new Error('armor kept'); say('armor drops on death'); process.exit(0);

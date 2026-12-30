@@ -1,0 +1,12 @@
+# Only the web game is uploaded. This file replaces .gitignore for Vercel, so keys must be listed here.
+keys
+target
+node_modules
+dist
+program
+scripts
+.env*
+.git
+Cargo.toml
+Cargo.lock
+Anchor.toml

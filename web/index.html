@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="theme-color" content="#2b2117"><title>Magic Craft</title>
+<link rel="stylesheet" href="/src/style.css"></head><body>
+<canvas id="view"></canvas><div id="wet"></div><div id="vignette"></div><div id="aim"></div><div id="hurt"></div>
+<canvas id="map" aria-label="Map"></canvas>
+<div id="hud" hidden><div id="label"></div><div id="guard"></div><div id="vitals"><div id="hp"></div><div id="food"></div></div><div id="belt"></div></div>
+<div id="touch"><div id="pad" role="group" aria-label="Move"><i class="d nw"></i><i class="d n"></i><i class="d ne"></i><i class="d w"></i><i class="d mid"></i><i class="d e"></i><i class="d sw"></i><i class="d s"></i><i class="d se"></i></div><button id="jump" class="d n" aria-label="Jump"></button><div id="tools"><button id="t-pause" class="tbtn" aria-label="Pause"></button><button id="t-feed" class="tbtn" aria-label="Transactions"></button></div></div>
+<div id="screen" class="shade" hidden><div id="book" class="panel" hidden></div><div id="window" class="panel"></div></div>
+<div id="cursor"></div><div id="tip" hidden></div><aside id="feed" hidden><header><b>Transactions</b><span id="feed-sum"></span></header><div id="feed-list"></div></aside><div id="toast"></div>
+<div id="fallen" class="shade red" hidden><h2>You died</h2><button id="rise" class="btn">Respawn</button></div>
+<div id="pause" class="shade" hidden><h2>Game paused</h2><div class="menu">
+<button id="resume" class="btn">Back to game</button>
+<label class="btn slide">Sound <input id="o-sound" type="range" min="0" max="100"></label>
+<label class="btn slide">Music <input id="o-music" type="range" min="0" max="100"></label>
+<label class="btn slide">Look speed <input id="o-mouse" type="range" min="20" max="200"></label>
+<label class="btn slide">View distance <input id="o-far" type="range" min="4" max="10"></label>
+<button id="leave" class="btn">Leave world</button></div></div>
+<div id="title"><h1>Magic Craft</h1><div class="menu"><input id="name" maxlength="12" placeholder="Name" aria-label="Name" autocomplete="off"><div id="regions"></div></div></div>
+<div id="load" class="shade solid" hidden><h2>Building terrain</h2><div class="bar"><i></i></div></div>
+<script type="module" src="/src/main.js"></script></body></html>

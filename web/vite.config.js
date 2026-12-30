@@ -1,0 +1,1 @@
+export default { define: { global: 'globalThis' }, resolve: { alias: { buffer: 'buffer/' } }, build: { target: 'esnext', chunkSizeWarningLimit: 1500 }, optimizeDeps: { esbuildOptions: { define: { global: 'globalThis' } } } };

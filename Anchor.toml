@@ -1,0 +1,9 @@
+[toolchain]
+anchor_version = "1.0.2"
+
+[programs.devnet]
+magiccraft = "16xzBz2uuGWxMLfTRWqSPkEw9u4D7LSfBnUTy6rLRhU"
+
+[provider]
+cluster = "devnet"
+wallet = "~/.config/solana/id.json"
