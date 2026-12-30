@@ -1,23 +1,21 @@
 // Touch controls: arrows to walk, drag to look, tap to use or place, hold to mine.
 const $ = id => document.getElementById(id);
-/** Inside another site, such as a post on X, the page usually may not capture the mouse. There the mouse works like a finger. */
+/** Inside another site, such as a post on X. */
 export const framed = window.self !== window.top;
-export const touch = { on: framed || matchMedia('(hover: none) and (pointer: coarse)').matches, point: null, mouse: framed };
-const mode = v => { touch.on = v; document.body.classList.toggle('touch', v); }; mode(touch.on); touch.set = mode;
-// If the outer site does allow capture, the first click finds out and normal mouse controls take over.
-let last = '', refused = false; document.addEventListener('pointerlockerror', () => refused = true); touch.probe = () => touch.mouse && last === 'mouse' && !refused;
+export const touch = { on: matchMedia('(hover: none) and (pointer: coarse)').matches, point: null };
+const mode = v => { touch.on = v; document.body.classList.toggle('touch', v); }; mode(touch.on);
+let last = '';
 /** api: keys, live(), turn(dx, dy), tap(), hold(), release(), dash(on), bag(), pause(), feed(), chat() */
 export function controls(api, canvas) {
   let finger = null, timer = 0, stick = null, lastUp = 0; const { keys } = api, pad = $('pad'), jump = $('jump');
-  addEventListener('pointerdown', e => { last = e.pointerType; const v = touch.mouse || last !== 'mouse'; if (v !== touch.on) { mode(v); dispatchEvent(new Event('resize')); } }, true);
+  addEventListener('pointerdown', e => { last = e.pointerType; const v = last !== 'mouse'; if (v !== touch.on) { mode(v); dispatchEvent(new Event('resize')); } }, true);
   const lift = () => { clearTimeout(timer); finger = null; touch.point = null; api.release(); };
   canvas.addEventListener('pointerdown', e => {
-    if (e.pointerType === 'mouse' && !touch.mouse || finger || !api.live()) return; canvas.setPointerCapture(e.pointerId);
+    if (e.pointerType === 'mouse' || finger || !api.live()) return; canvas.setPointerCapture(e.pointerId);
     finger = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false, dig: false }; touch.point = { x: e.clientX, y: e.clientY };
     timer = setTimeout(() => { if (finger && !finger.moved && api.live()) { finger.dig = true; api.hold(); } }, 230);
   });
   canvas.addEventListener('pointermove', e => {
-    if (!finger && touch.mouse && e.pointerType === 'mouse' && api.live()) touch.point = { x: e.clientX, y: e.clientY };
     if (finger?.id !== e.pointerId) return; if (!finger.moved && !finger.dig) { if (Math.hypot(e.clientX - finger.sx, e.clientY - finger.sy) < 9) return; finger.moved = true; touch.point = null; }
     api.turn(e.clientX - finger.x, e.clientY - finger.y); finger.x = e.clientX; finger.y = e.clientY; if (finger.dig) touch.point = { x: e.clientX, y: e.clientY };
   });

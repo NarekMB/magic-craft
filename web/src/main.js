@@ -13,12 +13,13 @@ import { watch, toggleFeed } from './feed.js';
 import { chat } from './chat.js';
 import { touch, controls, framed } from './touch.js';
 import { store } from './store.js';
+import { free, freeLook } from './free.js';
 import { wake, play, ambience, setVolume } from './sound.js';
 const $ = id => document.getElementById(id), V3 = THREE.Vector3;
 const canvas = $('view'), gl = new THREE.WebGLRenderer({ canvas, antialias: !touch.on }), scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(72, 1, .06, 700), hand = new Hand();
 gl.setPixelRatio(Math.min(devicePixelRatio, touch.on ? 1.5 : 2)); scene.fog = new THREE.Fog(0, 45, 100); scene.background = new THREE.Color(); cam.rotation.order = 'YXZ';
 const fit = () => { gl.setSize(innerWidth, innerHeight, false); hand.cam.fov = innerHeight > innerWidth ? 82 : 60; for (const c of [cam, hand.cam]) { c.aspect = innerWidth / innerHeight; c.updateProjectionMatrix(); } }; addEventListener('resize', fit); fit();
-const zoom = () => { const w = innerWidth, h = innerHeight, tall = h > w || touch.on && w < 560 && h > w * .8; document.body.classList.toggle('tall', tall); document.body.classList.toggle('box', touch.on && tall && h < 560); $('screen').style.zoom = !touch.on ? Math.min(1, w / 800, h / 560) : tall ? Math.min(1.4, w / 478, h / 760) : Math.min(1.4, w / 770, h / 498); $('hud').style.zoom = !touch.on ? 1 : Math.max(.6, Math.min(1.2, (tall ? w - 12 : w - 2 * (170 + (parseFloat(getComputedStyle($('touch')).paddingLeft) || 0))) / 480)); document.body.style.setProperty('--hud', $('hud').style.zoom); }; addEventListener('resize', zoom); zoom();
+const zoom = () => { const w = innerWidth, h = innerHeight, tall = h > w || touch.on && w < 560 && h > w * .8; document.body.classList.toggle('tall', tall); document.body.classList.toggle('small', framed && !touch.on && (w < 700 || h < 480)); document.body.classList.toggle('box', touch.on && tall && h < 560); $('screen').style.zoom = !touch.on ? Math.min(1, w / 800, h / 560) : tall ? Math.min(1.4, w / 478, h / 760) : Math.min(1.4, w / 770, h / 498); $('hud').style.zoom = !touch.on ? framed ? Math.min(1, (w - 12) / 480, h / 420) : 1 : Math.max(.6, Math.min(1.2, (tall ? w - 12 : w - 2 * (170 + (parseFloat(getComputedStyle($('touch')).paddingLeft) || 0))) / 480)); document.body.style.setProperty('--hud', $('hud').style.zoom); }; addEventListener('resize', zoom); zoom();
 const optKey = touch.on ? 'magiccraft-options-touch' : 'magiccraft-options', saved = JSON.parse(store.getItem(optKey) ?? '{}'), opt = { sound: 80, music: 35, mouse: 100, far: touch.on ? 5 : 7, chat: true, ...saved };
 const sky = new Sky(scene), bits = new Particles(scene), drops = new Drops(scene), cracks = new Cracks(scene);
 const box = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.003, 1.003, 1.003)), new THREE.LineBasicMaterial({ color: '#000', transparent: true, opacity: .5 })); box.visible = false; scene.add(box);
@@ -108,7 +109,8 @@ function draw() {
   if ($('fallen').hidden !== me.hp > 0) { $('fallen').hidden = me.hp > 0; if (!me.hp) { play('die'); touch.reset?.(); if (ui.open) ui.hide(); paused = false; $('pause').hidden = true; closeHelp(false); $('moved').hidden = $('who').hidden = true; talk.close(); document.exitPointerLock?.(); } }
 }
 function hold(i) { held = i; draw(); const id = me.inv[i][0]; $('label').textContent = id ? NAMES[id] : ''; $('label').style.opacity = 1; clearTimeout(hold.t); hold.t = setTimeout(() => $('label').style.opacity = 0, 1400); }
-const grab = () => { if (touch.on && !touch.probe()) return; try { canvas.requestPointerLock()?.catch?.(() => {}); } catch {} };
+const grab = () => { if (touch.on || free.refused) return; try { canvas.requestPointerLock()?.catch?.(free.refuse); } catch { free.refuse(); } };
+const aimed = () => document.pointerLockElement === canvas || free.on;
 function openUi(kind, at) { ui.at = at ?? null; touch.reset?.(); document.exitPointerLock?.(); down = false; ui.show(kind, me.inv, me.armor); play('click'); }
 function closeUi() { ui.hide(); play('click'); grab(); }
 let helpFrom = null, helpReturn = null;
@@ -195,7 +197,7 @@ for (const k of ['sound', 'music', 'mouse', 'far']) { const i = $('o-' + k); i.v
 
 const live = () => playing && !ui.open && !paused && !talk.open && $('help').hidden && $('moved').hidden && me.hp > 0;
 canvas.addEventListener('mousedown', () => { if (live() && document.pointerLockElement !== canvas) grab(); });
-document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement && touch.mouse) { touch.mouse = false; touch.set(false); dispatchEvent(new Event('resize')); } if (!document.pointerLockElement) { down = false; using = 0; for (const k in keys) keys[k] = false; if (talk.open) return talk.close(); if (live() && !document.hidden) pause(true); } });
+document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement) { down = false; using = 0; for (const k in keys) keys[k] = false; if (talk.open) return talk.close(); if (live() && !document.hidden) pause(true); } });
 addEventListener('mousemove', e => { if (document.pointerLockElement !== canvas || talk.open) return; const s = .0022 * opt.mouse / 100; yaw -= e.movementX * s; pitch = Math.max(-1.55, Math.min(1.55, pitch - e.movementY * s)); });
 addEventListener('keydown', e => {
   if (!$('help').hidden) { if (e.code === 'Escape' && !e.repeat) closeHelp(); return; }
@@ -204,14 +206,15 @@ addEventListener('keydown', e => {
   if (!playing || e.target.tagName === 'INPUT') return; if (['Space', 'Tab'].includes(e.code) || (e.ctrlKey && !e.metaKey)) e.preventDefault(); const n = /^Digit[1-9]$/.test(e.code) ? +e.code[5] - 1 : -1;
   if (e.code === 'Tab') { if (!e.repeat) { toggleFeed(); play('click'); } return; }
   if (ui.open) { if (['KeyE', 'Escape'].includes(e.code) && !e.repeat) closeUi(); else if (n >= 0) ui.swapKey(n); return; }
-  if (e.code === 'Escape' && touch.on && !e.repeat && me.hp > 0) { if (paused) pause(false); else if (live()) pause(true); return; }
+  if (e.code === 'Escape' && (touch.on || free.on) && !e.repeat && me.hp > 0) { if (paused) pause(false); else if (live()) pause(true); return; }
   if (!live()) return; if (e.code === 'KeyE' && !e.repeat) return openUi('bag'); if (e.code === 'KeyH' && !e.repeat) return askHelp(); if (['KeyT', 'Enter'].includes(e.code) && !e.repeat && !e.metaKey && !e.ctrlKey) { e.preventDefault(); return talk.show(); } if (n >= 0) hold(n);
+  if (free.on && e.code.startsWith('Arrow')) e.preventDefault();
   if (e.code === 'KeyW' && !e.repeat) { if (performance.now() - lastW < 280) dash = true; lastW = performance.now(); } keys[e.code] = true;
 });
 addEventListener('keyup', e => { keys[e.code] = false; if (e.code === 'KeyW') dash = false; }); addEventListener('blur', () => { for (const k in keys) keys[k] = false; down = false; using = 0; });
-addEventListener('wheel', e => { if (live() && Math.abs(e.deltaY) > 2 && performance.now() - (hold.w ?? 0) > 45) { hold.w = performance.now(); hold((held + Math.sign(e.deltaY) + 9) % 9); } if (framed && live()) e.preventDefault(); }, { passive: !framed }); addEventListener('contextmenu', e => e.preventDefault());
+addEventListener('wheel', e => { if (live() && (!framed || document.hasFocus()) && Math.abs(e.deltaY) > 2 && performance.now() - (hold.w ?? 0) > 45) { hold.w = performance.now(); hold((held + Math.sign(e.deltaY) + 9) % 9); } if (framed && live() && document.hasFocus()) e.preventDefault(); }, { passive: !framed }); addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('mouseup', e => { if (e.button === 0) down = false; if (e.button === 2) using = 0; });
-addEventListener('mousedown', e => { if (document.pointerLockElement !== canvas || !live()) return; if (e.button === 0) { down = true; punch(); } if (e.button === 2) { using = performance.now() + 260; use(); } });
+addEventListener('mousedown', e => { if (!aimed() || !live() || free.on && e.target !== canvas) return; if (e.button === 0) { down = true; punch(); } if (e.button === 2) { using = performance.now() + 260; use(); } });
 
 const look = () => { const p = touch.on && touch.point; if (!p) return new V3(0, 0, -1).applyEuler(cam.rotation); cam.updateMatrixWorld(); return new V3(p.x / innerWidth * 2 - 1, 1 - p.y / innerHeight * 2, .5).unproject(cam).sub(cam.position).normalize(); };
 controls({ keys, live, dash: v => dash = v, release: () => { down = false; using = 0; }, turn: (x, y) => { const s = .0055 * opt.mouse / 100; yaw -= x * s; pitch = Math.max(-1.55, Math.min(1.55, pitch - y * s)); },
@@ -359,13 +362,16 @@ function animals(dt, now, day) {
 }
 const top = [new THREE.Color('#070a1c'), new THREE.Color('#7fb2ea'), new THREE.Color('#ee9a62')], murk = new THREE.Color('#1b4a9a');
 let last = performance.now(), torch = 0;
+const turnBy = (y, p) => { yaw += y; pitch = Math.max(-1.55, Math.min(1.55, pitch + p)); };
+// A small frame leaves little room to move, so the same distance turns further.
+const edge = freeLook(canvas, { live, keys, spin: turnBy, turn: (x, y) => { const s = .0044 * opt.mouse / 100; turnBy(-x * s, -y * s); } });
 function frame(now) {
   requestAnimationFrame(frame); const dt = Math.min(.05, (now - last) / 1000); last = now;
   const T = (Date.now() / 1000 % 1200) / 1200 * Math.PI * 2, up = playing || loading ? Math.sin(T) : .55, day = Math.max(0, Math.min(1, up * 2.6 + .45)); world.day.value = .2 + day * .8; world.time.value = now / 1000 % 6283; world.held.value = playing && GLOW[me.inv[held][0]] ? .85 : 0;
   scene.background.copy(top[0]).lerp(top[1], day).lerp(top[2], Math.max(0, .55 - Math.abs(up) * 2.2)); scene.fog.color.copy(scene.background); const R = world.radius * 16; scene.fog.near = R * .55; scene.fog.far = R * .98;
   if (loading) { const cx = Math.floor(pos.x / 16), cz = Math.floor(pos.z / 16); let n = 0; for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) if (world.ready((cx + a) * 16, (cz + b) * 16)) n++; document.querySelector('.bar i').style.setProperty('--p', n * 4 + '%'); if (n === 25) { loading = 0; playing = true; $('load').hidden = true; $('hud').hidden = false; count(); $('ask').hidden = !!store.getItem(helpKey); draw(); } }
   if (playing) {
-    if (me.hp > 0) { move(dt); dig(dt); if (using && now > using && live()) { using = now + 220; use(); } }
+    edge(dt, down); if (me.hp > 0) { move(dt); dig(dt); if (using && now > using && live()) { using = now + 220; use(); } }
     bob = Math.max(0, bob - dt * 5); kick = Math.max(0, kick - dt * 4); const sway = Math.sin(walk) * spin, hop = Math.abs(Math.cos(walk)) * spin;
     cam.position.set(pos.x + Math.cos(yaw) * sway * .045, pos.y + eye - hop * .055 - Math.sin(Math.min(1, bob) * Math.PI) * .12, pos.z - Math.sin(yaw) * sway * .045); cam.rotation.set(pitch - hop * .007, yaw, -sway * .006 + Math.sin(kick * Math.PI) * .09);
     const fov = (innerHeight > innerWidth ? 88 : 72) * (sprint ? 1.11 : 1); if (Math.abs(cam.fov - fov) > .05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 9); cam.updateProjectionMatrix(); }

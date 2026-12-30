@@ -29,7 +29,7 @@ Vercel builds the web game from `vercel.json`. `.vercelignore` keeps `keys/` and
     npx vercel --prod   # public
 
 ## Playing inside a post on X
-The page carries an X Player Card (`twitter:player`), so a posted link can open `/play` in a frame inside the post. X's frame blocks mouse capture and form submits: there the mouse works like a finger, by dragging to look. X caches a card per link, so after changing the tags post the link with something new on the end, such as `?v=2`.
+The page carries an X Player Card (`twitter:player`), so a posted link can open `/play` in a frame inside the post. X's frame blocks mouse capture and form submits: there moving the mouse turns the view, resting it at the edge of the frame keeps turning, and the arrow keys look too (`web/src/free.js`). X caches a card per link, so after changing the tags post the link with something new on the end, such as `?v=2`.
 
 ## Known limits
 - Players, chunks and creatures live only on the rollup. A devnet rollup reset erases them.
